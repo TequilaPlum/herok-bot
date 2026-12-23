@@ -209,13 +209,22 @@ def _rule_anthropic_spec(ctx: _Ctx) -> _Verdict:
     return _Verdict(clamped, DECLARED, f"route_ceiling_{ctx.ceiling}")
 
 
+def _openai_floor(ceiling: Optional[str]) -> str:
+    if ceiling in TTL_SECONDS and TTL_SECONDS[ceiling] < TTL_SECONDS[_OPENAI_READ_FLOOR]:
+        return ceiling
+    return _OPENAI_READ_FLOOR
+
+
 def _rule_openai_spec(ctx: _Ctx) -> _Verdict:
     """One automatic prefix cache, 30 minutes renewed by a read (OpenAI's documented GPT-5.6 minimum,
-    https://developers.openai.com/api/docs/guides/prompt-caching , applied to every OpenAI-spec route).
+    https://developers.openai.com/api/docs/guides/prompt-caching , applied to every OpenAI-spec route,
+    clamped by ``prompt_caching.route_ttl_ceilings`` when shorter — e.g. Gemini 4's 5m implicit cache).
     An assumption on non-OpenAI vendors: the first keep-alive that misses stops warming for the session."""
     if proven := _written_tiers(ctx.write_tiers):
         return _Verdict(proven, PROVEN, "openai_write_tier")
-    return _Verdict((_OPENAI_READ_FLOOR,), DECLARED, "openai_spec_30m")
+    floor = _openai_floor(ctx.ceiling)
+    reason = f"route_ceiling_{floor}" if floor != _OPENAI_READ_FLOOR else "openai_spec_30m"
+    return _Verdict((floor,), DECLARED, reason)
 
 
 _RULES: dict[str, Callable[[_Ctx], _Verdict]] = {
@@ -224,22 +233,22 @@ _RULES: dict[str, Callable[[_Ctx], _Verdict]] = {
 }
 
 
-def _refresh_restart(deadline: float, tier: str, at: float) -> float:
+def _refresh_restart(deadline: float, tier: str, at: float, ceiling: Optional[str] = None) -> float:
     return at + TTL_SECONDS[tier]
 
 
-def _refresh_openai(deadline: float, tier: str, at: float) -> float:
-    return max(deadline, at + TTL_SECONDS[_OPENAI_READ_FLOOR])
+def _refresh_openai(deadline: float, tier: str, at: float, ceiling: Optional[str] = None) -> float:
+    return max(deadline, at + TTL_SECONDS[_openai_floor(ceiling)])
 
 
 # How a read moves a covered tier's deadline; route classes absent here never hold coverage.
-_REFRESH: dict[str, Callable[[float, str, float], float]] = {
+_REFRESH: dict[str, Callable[[float, str, float, Optional[str]], float]] = {
     "anthropic_spec": _refresh_restart, "openai_spec": _refresh_openai,
 }
 
 
 def _fold_coverage(previous: Optional[CacheEvent], verdict: _Verdict, route_class: str, at: float,
-                   read: int, write: int) -> tuple[dict[str, float], bool]:
+                   read: int, write: int, *, ceiling: Optional[str] = None) -> tuple[dict[str, float], bool]:
     """``(coverage after this response, whether any earlier coverage carried over)``. A read refreshes
     every still-live tier by the route's rule; a write (or a read with nothing carried) adds the
     tiers it guarantees. A tier present twice keeps the EARLIER deadline."""
@@ -248,7 +257,7 @@ def _fold_coverage(previous: Optional[CacheEvent], verdict: _Verdict, route_clas
         return {}, False
     coverage: dict[str, float] = {}
     if read > 0 and previous is not None:
-        coverage = {tier: refresh(deadline, tier, at) for tier, deadline in previous.coverage.items()
+        coverage = {tier: refresh(deadline, tier, at, ceiling) for tier, deadline in previous.coverage.items()
                     if tier in TTL_SECONDS and deadline > at}
     carried = bool(coverage)
     if write > 0 or not carried:
@@ -528,7 +537,7 @@ def record_cache_response(agent: Any, usage: Any, *, model: str, provider: str, 
         previous = None
     at = float(attempt.get("sent_at") or time.time())
     _learn(previous, provider, base_url, model, attempt, read, write, at, upstream=upstream, session_id=session_id)
-    coverage, carried = _fold_coverage(previous, verdict, ctx.route_class, at, read, write)
+    coverage, carried = _fold_coverage(previous, verdict, ctx.route_class, at, read, write, ceiling=ctx.ceiling)
     guaranteed = _ends(coverage)[0]
     estimated = _estimated_end(coverage, base_url=base_url, retention=ctx.retention, at=at, previous=previous,
                                carried=carried, idle_from=time.time())

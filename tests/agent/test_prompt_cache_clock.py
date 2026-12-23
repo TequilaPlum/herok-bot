@@ -179,6 +179,31 @@ def test_a_configured_ceiling_applies_on_the_measured_provider_path_too(tmp_path
     assert effective_cache_ttl("1h", provider="opencode-go", model="qwen3.6-plus") == "5m"
 
 
+def test_openai_spec_honors_shorter_route_ttl_ceiling(tmp_path, monkeypatch):
+    """Gemini implicit cache routes declare 5m via route_ttl_ceilings rather than the 30m OpenAI floor,
+    and a read renews by 5m so cold-cache pruning sees expiry after 5 minutes."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    (tmp_path / "config.yaml").write_text(
+        "prompt_caching:\n  route_ttl_ceilings:\n    google-ai-ultra: 5m\n", encoding="utf-8"
+    )
+    agent = _agent("google-ai-ultra", "https://generativelanguage.googleapis.com/v1beta", "gemini-4-hydrogen")
+    agent._use_prompt_caching = False
+    usage = {"prompt_tokens": 50_000, "completion_tokens": 200, "prompt_tokens_details": {"cached_tokens": 45_000}}
+    request = {"messages": [{"role": "user", "content": "hi"}]}
+    _turn(agent, request, usage, sent_at=1_000.0, monkeypatch=monkeypatch)
+    window = cache_window(agent)
+    assert (window.tier, window.confidence, window.reason, window.guaranteed_until, window.estimated_until) == (
+        "5m", "declared", "route_ceiling_5m", 1_300.0, 1_300.0
+    )
+    assert cache_certainly_warm(window, now=1_200.0)
+    assert cache_certainly_cold(window, now=1_300.0)
+
+    _turn(agent, request, usage, sent_at=1_200.0, monkeypatch=monkeypatch)
+    renewed = cache_window(agent)
+    assert (renewed.tier, renewed.guaranteed_until, renewed.estimated_until) == ("5m", 1_500.0, 1_500.0)
+    assert cache_certainly_cold(renewed, now=1_500.0)
+
+
 def test_moa_records_the_resolved_aggregator_route_and_payload(monkeypatch):
     """The MoA agent shows the virtual preset; the clock must use the aggregator's resolved route
     (OpenRouter Claude: Anthropic spec, 1h declared) and the payload the MoA client really sent."""

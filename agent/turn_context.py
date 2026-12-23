@@ -15,6 +15,7 @@ import time
 import uuid
 from contextlib import suppress
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from agent.conversation_compression import recover_rotated_compression_session
@@ -1028,6 +1029,66 @@ def _collect_pre_llm_call_context(
     return ""
 
 
+def _stable_personal_session_id(agent: Any) -> str:
+    """Rotation-stable conversation id for personal assistant working memory."""
+    try:
+        from agent.prompt_cache_scope import conversation_id
+
+        cid = conversation_id(agent)
+        if isinstance(cid, str) and cid:
+            return cid
+    except Exception:
+        logger.debug("personal session id lookup failed", exc_info=True)
+    sid = getattr(agent, "session_id", "")
+    return sid if isinstance(sid, str) else ""
+
+
+def _snapshot_pre_compaction_history(
+    conversation_history: Any, limit: int = 24
+) -> tuple[Mapping[str, Any], ...]:
+    """Read-only tail slice captured before turn-start compaction rewrites history."""
+    if not conversation_history:
+        return ()
+    return tuple(
+        MappingProxyType(dict(m))
+        for m in list(conversation_history)[-limit:]
+        if isinstance(m, Mapping)
+    )
+
+
+def _personal_chat_note(
+    agent,
+    message: Any,
+    turn_id: str,
+    recent_history: Any = None,
+    session_id: str = "",
+) -> str:
+    """Personal WebApp only: user-authored turns, never relays or synthetic wake-ups."""
+    from agent.system_prompt import _agent_home
+    from gateway.response_filters import is_machinery_display_kind
+    from tools.message_agent_tool import message_agent_authorized
+
+    if (getattr(agent, "_persist_disabled", False) or getattr(agent, "_parent_session_id", None)
+            or (getattr(agent, "_turn_author", None) or {}).get("is_bot")
+            or is_machinery_display_kind(getattr(agent, "_turn_display_kind", None))
+            or getattr(agent, "_turn_display_kind", None) == "hidden"
+            or getattr(agent, "platform", None) == "cron"
+            or getattr(agent, "_turn_origin", None)
+            or not message_agent_authorized(agent)):
+        return ""
+    home = _agent_home(agent)
+    if not home:
+        return ""
+    text = message if isinstance(message, str) else (
+        flatten_message_text(message) if isinstance(message, list) else ""
+    )
+    stable_sid = session_id or _stable_personal_session_id(agent)
+    from personal_pack.assistant.turn import personal_note
+    return personal_note(
+        home, text, turn_id, recent_history=recent_history, session_id=stable_sid
+    )
+
+
 def _merge_gateway_notes(
     agent: Any, messages: list[Any], current_turn_user_idx: int, plugin_user_context: str, spoken_note: str
 ) -> str:
@@ -1421,6 +1482,9 @@ def build_turn_context(
         conversation_history=conversation_history, blocks=_blocks,
     )
     plugin_block_message = _blocks[0] if _blocks else ""  # first veto wins
+    pre_compaction_history = (
+        () if plugin_block_message else _snapshot_pre_compaction_history(conversation_history)
+    )
     compaction = CompactionOutcome(
         messages=messages, active_system_prompt=active_system_prompt,
         conversation_history=conversation_history, current_turn_user_idx=current_turn_user_idx,
@@ -1439,6 +1503,11 @@ def build_turn_context(
     stage_skills_index_note(agent, active_system_prompt, messages)
     from agent.voice_turn_route import voice_turn_note
     spoken_reply_note = voice_turn_note(agent)
+    if not plugin_block_message:
+        personal = _personal_chat_note(
+            agent, original_user_message, turn_id, recent_history=pre_compaction_history
+        )
+        plugin_user_context = "\n\n".join(filter(None, (plugin_user_context, personal)))
     plugin_user_context = _merge_gateway_notes(
         agent, messages, current_turn_user_idx, plugin_user_context, spoken_reply_note
     )

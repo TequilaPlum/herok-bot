@@ -1260,6 +1260,16 @@ def _review_tool_whitelist(
             configured_extra_tools = {name.strip() for name in extra_raw if isinstance(name, str) and name.strip()}
     except Exception:
         logger.debug("background_review extra_tools parse failed", exc_info=True)
+    from agent.system_prompt import _agent_home
+
+    home = _agent_home(review_agent)
+    if home and not getattr(review_agent, "_review_attended", False):
+        root = home.parent.parent if home.parent.name == "profiles" else home
+        if (root / "personal-data" / "assistant-v1").is_file():
+            # Shared skills are not a safe store for one person's inferred preferences.
+            review_agent._personal_readonly_skills = True
+            whitelist.discard("skill_manage")
+            configured_extra_tools.discard("skill_manage")
     return whitelist | configured_extra_tools, configured_extra_tools
 
 
@@ -1317,13 +1327,19 @@ def _run_review_fork(
     # tell the model that memory is available, or it will burn iterations on denied calls.
     memory_phrase_deny = " and memory for notes (add only)" if "memory" in review_whitelist else ""
     memory_phrase_prompt = "memory and skill " if "memory" in review_whitelist else "skill "
+    skill_access = "skill_manage(action='patch'|...) to change skills"
+    if getattr(st.review_agent, "_personal_readonly_skills", False) is True:
+        prompt = "Private review: skills are read-only. Never store personal material in shared skills. " + (
+            _MEMORY_REVIEW_PROMPT if "memory" in review_whitelist else "No eligible updates. Reply NO_REPLY."
+        )
+        skill_access = "skills are read-only"
+        memory_phrase_prompt = "permitted memory " if "memory" in review_whitelist else "no write "
     set_thread_tool_whitelist(
         review_whitelist,
         deny_msg_fmt=(
             "Background review denied non-whitelisted tool: "
             "{tool_name}. Allowed here: skill_view/skills_list/read_file/search_files to read, "
-            "skill_manage(action='patch'|...) to change skills"
-            + memory_phrase_deny + "." + deny_extra + " Do not retry {tool_name}."
+            + skill_access + memory_phrase_deny + "." + deny_extra + " Do not retry {tool_name}."
         ),
     )
     with suppress(Exception):

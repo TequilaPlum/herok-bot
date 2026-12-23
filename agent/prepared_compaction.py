@@ -56,6 +56,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from agent.model_metadata import estimate_messages_tokens_rough
@@ -67,6 +68,17 @@ logger = logging.getLogger(__name__)
 # Start a pass once the real prompt count is within this fraction of the
 # compaction trigger (a band below ``threshold_tokens``).
 PREPARE_BAND_RATIO = 0.12
+# Personal-deployment (``personal-data/assistant-v1``) low-yield background preparation throttle.
+# Applies only strictly below ``threshold_tokens`` with ample headroom left, when the candidate
+# window's old messages are provably tiny and optimistic net savings fall below the material-progress bar.
+_PERSONAL_DEFER_MIN_HEADROOM_RATIO = 0.06  # release once within 6% of threshold (half of PREPARE_BAND_RATIO)
+_PERSONAL_DEFER_MIN_HEADROOM_TOKENS = 1_000
+_PERSONAL_DEFER_MAX_WINDOW_RATIO = 0.05  # half of the 10% pre-LLM feasibility-skip fraction
+_PERSONAL_DEFER_MAX_WINDOW_TOKENS = 4_000  # 2x _MIN_SUMMARY_TOKENS; never defer large windows on big thresholds
+_PERSONAL_DEFER_MAX_SAVINGS_RATIO = 0.04  # strictly below the 5% material-progress floor
+_PERSONAL_DEFER_MAX_SAVINGS_TOKENS = 3_000
+_PERSONAL_MIN_SUMMARY_FLOOR_TOKENS = 500  # conservative lower bound for SUMMARY_PREFIX + marker alone
+_PERSONAL_SUMMARY_RATIO = 0.20  # matches ContextCompressor._SUMMARY_RATIO
 # Minimum pause after a failed pass (the summariser's own cooldown applies when longer).
 _FAILED_PASS_BACKOFF_SECONDS = 60.0
 # Background passes running across the process (a cancelled pass frees its slot as it unwinds; its
@@ -125,6 +137,23 @@ class _Window:
     compress_start: int
     compress_end: int
     identities: tuple[_Identity, ...]  # one per message of ``messages[:compress_end]``
+
+
+@dataclass(frozen=True)
+class _DeferredPreparation:
+    """Snapshot of the last low-yield personal deferral so identical repeat calls skip re-planning."""
+
+    home: Optional[Path]
+    session_id: str
+    threshold_tokens: int
+    last_prompt_tokens: int
+    compression_count: int
+    msg_count: int
+    head_id: int
+    tail_id: int
+    start: int
+    end: int
+    window_content_len: int  # -1 when any row in messages[start:end] has non-str content
 
 
 @dataclass(frozen=True)
@@ -280,6 +309,98 @@ def _blocked_for_platform(agent: Any, origin: str) -> bool:
     return agent_is_oneshot(agent)  # ``chat -q``: the agent is released right after the reply
 
 
+def _safe_int(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _profile_home(agent: Any, compressor: Any) -> Optional[Path]:
+    """Bound profile home for *agent*/*compressor*, or None when unbound (never reads os.environ)."""
+    from agent.system_prompt import _agent_home
+
+    home = _agent_home(agent)
+    if home is not None:
+        return home
+    persistence = getattr(compressor, "_persistence", None)
+    profile_dir = getattr(getattr(persistence, "scope", None), "profile_dir", None)
+    if profile_dir:
+        return Path(profile_dir)
+    db_path = getattr(getattr(compressor, "_session_db", None), "db_path", None)
+    return Path(db_path).parent if db_path else None
+
+
+def _personal_assistant_enabled(home: Optional[Path]) -> bool:
+    """True only when *home* belongs to an opted-in personal deployment (``personal-data/assistant-v1``)."""
+    if home is None or not home.is_absolute():
+        return False
+    named = home.parent.name == "profiles"
+    root = home.parent.parent if named else home
+    try:
+        if home.is_symlink() or (named and home.parent.is_symlink()) or root.is_symlink():
+            return False
+        marker_dir = root / "personal-data"
+        marker = marker_dir / "assistant-v1"
+        return not marker_dir.is_symlink() and not marker.is_symlink() and marker.is_file()
+    except OSError:
+        return False
+
+
+def _has_personal_defer_headroom(compressor: Any) -> bool:
+    """True only when ``last_prompt_tokens`` is strictly below threshold/window with ample headroom left."""
+    threshold = _safe_int(getattr(compressor, "threshold_tokens", 0))
+    tokens = _safe_int(getattr(compressor, "last_prompt_tokens", 0))
+    if threshold <= 0 or tokens <= 0 or tokens >= threshold:
+        return False
+    context_length = _safe_int(getattr(compressor, "context_length", 0))
+    effective_limit = min(threshold, context_length) if context_length > 0 else threshold
+    headroom = effective_limit - tokens
+    min_headroom = max(int(threshold * _PERSONAL_DEFER_MIN_HEADROOM_RATIO), _PERSONAL_DEFER_MIN_HEADROOM_TOKENS)
+    return headroom >= min_headroom
+
+
+def _window_content_len(messages: list[dict[str, Any]], start: int, end: int) -> int:
+    """Total string content length in ``messages[start:end]``, or -1 if non-string content is present."""
+    if start < 0 or end > len(messages):
+        return -1
+    total = 0
+    for msg in messages[start:end]:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, str):
+            return -1
+        total += len(content)
+    return total
+
+
+def _candidate_window_tokens(
+    compressor: Any, messages: list[dict[str, Any]], working: list[dict[str, Any]],
+    pruned_count: int, start: int, end: int, scan: Any,
+) -> Optional[int]:
+    """Unpruned rough tokens of the non-handoff old messages in ``[start:end]``, or None if unprovable."""
+    has_window_handoff = bool(scan.summary_indices and any(start <= idx < end for idx in scan.summary_indices))
+    if pruned_count <= 0:
+        return estimate_messages_tokens_rough(scan.turns_to_summarize)
+    originals = messages if len(working) == len(messages) else compressor._drop_blank_echoes(messages)
+    if len(originals) != len(working):
+        return None  # cannot align unpruned rows with the planned window; fail open
+    if not has_window_handoff:
+        return estimate_messages_tokens_rough(originals[start:end])
+    pruned_delta = max(
+        0, estimate_messages_tokens_rough(originals[start:end]) - estimate_messages_tokens_rough(working[start:end]),
+    )
+    return estimate_messages_tokens_rough(scan.turns_to_summarize) + pruned_delta
+
+
+def _is_low_yield_candidate(threshold: int, candidate_tokens: int, *, iterative: bool) -> tuple[bool, int]:
+    """``(low_yield, optimistic_net_savings)`` for *candidate_tokens* under *threshold*."""
+    if iterative:
+        est_savings = int(candidate_tokens * (1.0 - _PERSONAL_SUMMARY_RATIO))
+    else:
+        min_summary = max(_PERSONAL_MIN_SUMMARY_FLOOR_TOKENS, int(candidate_tokens * _PERSONAL_SUMMARY_RATIO))
+        est_savings = max(0, candidate_tokens - min_summary)
+    max_window = min(_PERSONAL_DEFER_MAX_WINDOW_TOKENS, int(threshold * _PERSONAL_DEFER_MAX_WINDOW_RATIO))
+    max_savings = min(_PERSONAL_DEFER_MAX_SAVINGS_TOKENS, int(threshold * _PERSONAL_DEFER_MAX_SAVINGS_RATIO))
+    return candidate_tokens <= max_window and est_savings <= max_savings, est_savings
+
+
 class PreparedCompaction:
     """Prepared-summary state owned by one ``ContextCompressor``."""
 
@@ -299,6 +420,8 @@ class PreparedCompaction:
         self._boundaries = 0  # discard() calls that dropped something; a wait that spans one was discarded
         self._restored_for: Optional[str] = None  # the session whose saved summary was looked up
         self._restored_unchecked = False  # a restored candidate not yet checked against the live transcript
+        self._personal_opt_in: Optional[tuple[Path, bool]] = None  # per-home opt-in cache (no hot-path I/O)
+        self._deferred: Optional[_DeferredPreparation] = None  # last low-yield personal deferral snapshot
 
     def _count_unspliced(self) -> None:
         """A summary take() handed out that adopt() never spliced (the compaction aborted or no-opped after
@@ -314,6 +437,8 @@ class PreparedCompaction:
         self._count_unspliced()
         with self._lock:
             entry, pending, self._entry, self._pending = self._entry, self._pending, None, None
+            self._deferred = None
+            self._personal_opt_in = None
             if pending is not None:
                 pending.cancel(code)  # under the lock: the pass reads its cancel reason after it
             if entry is not None or pending is not None:
@@ -429,6 +554,7 @@ class PreparedCompaction:
         with self._lock:
             entry, pending = self._entry, self._pending
             self._entry = None
+            self._deferred = None
             boundaries = self._boundaries
         reason = None if eligible else _Miss(
             "provider_context" if self._needs_provider_context else "fresh_required", "fresh summary required",
@@ -539,6 +665,80 @@ class PreparedCompaction:
         now = time.monotonic()
         return now < compressor._summary_failure_cooldown_until or now < self._retry_after
 
+    def _is_personal_deployment(self, home: Optional[Path]) -> bool:
+        if home is None:
+            return False
+        cached = self._personal_opt_in
+        if cached is not None and cached[0] == home:
+            return cached[1]
+        enabled = _personal_assistant_enabled(home)
+        self._personal_opt_in = (home, enabled)
+        return enabled
+
+    def _same_deferred_state(
+        self, home: Optional[Path], compressor: Any, messages: list[dict[str, Any]],
+    ) -> bool:
+        deferred = self._deferred
+        if deferred is None or not messages:
+            return False
+        if (
+            deferred.home != home
+            or deferred.session_id != getattr(compressor, "_session_id", "")
+            or deferred.threshold_tokens != _safe_int(getattr(compressor, "threshold_tokens", 0))
+            or deferred.last_prompt_tokens != _safe_int(getattr(compressor, "last_prompt_tokens", 0))
+            or deferred.compression_count != _safe_int(getattr(compressor, "compression_count", 0))
+            or deferred.msg_count != len(messages)
+            or deferred.head_id != id(messages[0])
+            or deferred.tail_id != id(messages[-1])
+            or deferred.window_content_len < 0
+        ):
+            return False
+        return _window_content_len(messages, deferred.start, deferred.end) == deferred.window_content_len
+
+    def _should_defer_personal_low_yield(
+        self, agent: Any, compressor: Any, messages: list[dict[str, Any]],
+        working: list[dict[str, Any]], pruned_count: int, start: int, end: int,
+        worker: Any, scan: Any, origin: str,
+    ) -> bool:
+        if not _has_personal_defer_headroom(compressor):
+            self._deferred = None
+            return False
+        home = _profile_home(agent, compressor)
+        if not self._is_personal_deployment(home):
+            self._deferred = None
+            return False
+        candidate_tokens = _candidate_window_tokens(compressor, messages, working, pruned_count, start, end, scan)
+        if candidate_tokens is None:
+            self._deferred = None
+            return False
+        has_window_handoff = bool(scan.summary_indices and any(start <= idx < end for idx in scan.summary_indices))
+        iterative = has_window_handoff or bool(getattr(worker, "_previous_summary", None))
+        threshold = _safe_int(getattr(compressor, "threshold_tokens", 0))
+        low_yield, est_savings = _is_low_yield_candidate(threshold, candidate_tokens, iterative=iterative)
+        if not low_yield:
+            self._deferred = None
+            return False
+        self._deferred = _DeferredPreparation(
+            home=home,
+            session_id=getattr(compressor, "_session_id", ""),
+            threshold_tokens=threshold,
+            last_prompt_tokens=_safe_int(getattr(compressor, "last_prompt_tokens", 0)),
+            compression_count=_safe_int(getattr(compressor, "compression_count", 0)),
+            msg_count=len(messages),
+            head_id=id(messages[0]) if messages else 0,
+            tail_id=id(messages[-1]) if messages else 0,
+            start=start,
+            end=end,
+            window_content_len=_window_content_len(messages, start, end),
+        )
+        logger.info(
+            "prepared compaction: deferred low-yield personal pass session=%s origin=%s window=%d-%d "
+            "tokens=%d/%d candidate_tokens=%d est_savings=%d",
+            compressor._session_id, origin, start, end, compressor.last_prompt_tokens, threshold,
+            candidate_tokens, est_savings,
+        )
+        return True
+
     def maybe_prepare(
         self, agent: Any, compressor: Any, messages: list[dict[str, Any]], origin: str,
     ) -> Optional[threading.Thread]:
@@ -555,7 +755,11 @@ class PreparedCompaction:
             with self._lock:
                 if self._pending is not None or self._entry is not None:
                     return None  # one summary per compaction: later messages join the tail at the splice
-            working, _pruned, start, end = compressor._plan_compaction_window(messages)
+            if self._deferred is not None and self._same_deferred_state(
+                _profile_home(agent, compressor), compressor, messages,
+            ):
+                return None
+            working, pruned_count, start, end = compressor._plan_compaction_window(messages)
             if start >= end:
                 return None
             worker = _worker_copy(compressor)
@@ -565,6 +769,11 @@ class PreparedCompaction:
                 return None  # a handoff inside the protected tail: leave it to compress()
             if not scan.turns_to_summarize:
                 return None
+            if self._should_defer_personal_low_yield(
+                agent, compressor, messages, working, pruned_count, start, end, worker, scan, origin,
+            ):
+                return None
+            self._deferred = None
             focus = worker._derive_auto_focus_topic(working)
             window = _Window(compressor._session_id, start, end, prefix_identities(working, end))
             # Never queue threads that retain transcripts while every slot is busy.
