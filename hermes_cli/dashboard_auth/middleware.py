@@ -51,10 +51,11 @@ _GATE_PUBLIC_PREFIXES: tuple[str, ...] = (
 
 # Root files matched exactly. Browsers fetch the page icons without cookies (the Webapp's page icon and
 # home-screen icon are ``/apple-touch-icon.png``), so behind the gate they hit the sign-in redirect
-# and log an auto-SSO ``login_start`` with no sign-in behind it. The browser fetches the Webapp's
-# notification worker again for each update check, which a notification click can start long after
-# the sign-in expired; a redirect there fails the update and starts the same stray ``login_start``.
-_GATE_PUBLIC_FILES: frozenset[str] = frozenset({"/apple-touch-icon.png", "/notification-worker.js"})
+# and log an auto-SSO ``login_start`` with no sign-in behind it. The same applies to the install
+# manifest and the Webapp's notification worker, which may update after the sign-in expires.
+_GATE_PUBLIC_FILES: frozenset[str] = frozenset({
+    "/apple-touch-icon.png", "/manifest.webmanifest", "/notification-worker.js",
+})
 
 
 def _path_is_public(path: str) -> bool:

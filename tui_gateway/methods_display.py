@@ -39,10 +39,22 @@ def _install_lease_listener() -> None:
     """Once per process: broadcast every lease change to all connected clients."""
     if _lease_listener_installed.is_set():
         return
-    from bots.desktop import lease as _bd_lease
+    from pathlib import Path
+    from hermes_constants import hermes_home_key
+    from bots.desktop import lease as _bd_lease, runtime as _bd_runtime
 
     def _on_change(profile_key: str, lease) -> None:
-        _broadcast_global_event("display.lease", {"profile_key": profile_key, "lease": _bd_lease.public_view(lease)})
+        lease_view = _bd_lease.public_view(lease)
+        keys = {profile_key}
+        if _bd_runtime._shared_desktop_enabled():
+            target = hermes_home_key(_bd_runtime._resolve_desktop_home(Path(profile_key)))
+            for home in _watched_lease_homes():
+                if hermes_home_key(_bd_runtime._resolve_desktop_home(home)) == target:
+                    keys.add(hermes_home_key(home))
+        # Mark all aliases before broadcasting: the file watcher sees this same transition.
+        _lease_epochs.update(dict.fromkeys(keys, lease.epoch))
+        for key in keys:
+            _broadcast_global_event("display.lease", {"profile_key": key, "lease": lease_view})
     _bd_lease.on_change(_on_change)
     _lease_listener_installed.set()  # only once the subscription exists, or a failed import would silence every client
 

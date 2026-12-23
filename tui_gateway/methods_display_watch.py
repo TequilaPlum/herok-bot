@@ -86,7 +86,7 @@ def _poll_runtime_files() -> None:
     from bots.desktop import runtime as _bd_runtime
     for home in _watched_lease_homes():
         key = hermes_home_key(home)
-        sd = home / "bot-desktop"
+        sd = _bd_runtime._resolve_desktop_home(home) / "bot-desktop"
         token = set_hermes_home_override(home)
         try:
             mark = (_mtime(sd / "env"), _mtime(sd / "launcher.pid"), _bd_runtime._launcher_pid() is not None)
@@ -116,8 +116,13 @@ def _poll_idle_screens() -> None:
     _last_idle_check = time.monotonic()
     from hermes_constants import reset_hermes_home_override, set_hermes_home_override
     from bots.desktop import runtime as _bd_runtime
+    seen_desktops: set[Path] = set()
     for home in _watched_lease_homes():
-        token = set_hermes_home_override(home)
+        desktop_home = _bd_runtime._resolve_desktop_home(home)
+        if desktop_home in seen_desktops:
+            continue
+        seen_desktops.add(desktop_home)
+        token = set_hermes_home_override(desktop_home)
         try:
             _bd_runtime.stop_if_idle()
         finally:
@@ -131,7 +136,7 @@ def _poll_lease_files() -> None:
     for home in _watched_lease_homes():
         key = hermes_home_key(home)
         try:
-            mtime = (home / "bot-desktop" / "lease.json").stat().st_mtime_ns
+            mtime = _bd_lease._path(str(home)).stat().st_mtime_ns
         except OSError:
             mtime = None
         if mtime == _lease_mtimes.get(key, 0):
@@ -148,19 +153,10 @@ def _poll_lease_files() -> None:
 
 
 def _ensure_lease_watcher() -> None:
-    """Once per process, from the first display.* call: start the lease-file poll thread and mark
-    in-process transitions as seen so they broadcast exactly once (via the in-process listener)."""
+    """Start the file poller. The in-process listener records epochs as it broadcasts them."""
     if _lease_watcher_started.is_set():
         return
     _lease_watcher_started.set()
-    from bots.desktop import lease as _bd_lease
-
-    def _seen_locally(profile_key: str, lease) -> None:
-        # methods_display's listener broadcasts in-process transitions; only then is the file
-        # move ours to skip. Before display.status installed it, the poll below carries them.
-        if _lease_listener_installed.is_set():
-            _lease_epochs[profile_key] = lease.epoch
-    _bd_lease.on_change(_seen_locally)
 
     def _loop() -> None:
         while True:

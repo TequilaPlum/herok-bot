@@ -193,6 +193,15 @@ def message_agent_tool(target: str = "", message: str = "", task_id: Optional[st
         return sender.roster_err("target is required.")
     if len(targets) > FAN_OUT_MAX:
         return _err(f"Too many targets ({len(targets)} > {FAN_OUT_MAX}); message the ones the task needs.")
+    if (root / "personal-data" / "assistant-v1").is_file():
+        from personal_pack.assistant.coordination import chief_dispatch_targets
+
+        # Validate the entire batch before any transport can run. Pin aliases to
+        # local folder ids so a later roster lookup cannot fall back to a relay.
+        try:
+            targets = chief_dispatch_targets(sender, targets, body)
+        except ValueError as exc:
+            return _err(str(exc))
     reply = _wants_reply(expects_reply)
     # Sender signature: the friendly name when the bot has one (#89720); the @handle stays the routing alias.
     signature = f"Message from 🤖 {_display_name(me, roster_homes.get(me, Path(home)), list(roster_homes))} (@{_handle(me, list(roster_homes))}): "

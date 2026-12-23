@@ -17,7 +17,7 @@ from typing import Optional
 
 from bots.desktop import runtime
 
-DISK_CACHE_BYTES = 256 * 1024 * 1024
+DISK_CACHE_BYTES = 128 * 1024 * 1024
 
 _SYSTEM_BROWSERS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")
 
@@ -80,9 +80,18 @@ def dock_launch() -> Optional[tuple[str, str]]:
 
 # Flags the agent's launch and the dock's icon share on the persistent profile. --test-type hides the
 # "Chrome for Testing is only for automated testing" and unsupported-flag (--no-sandbox as root) infobars
-# that would sit over the human's takeover view; the persistent profile's HTTP cache is capped (uncapped it
-# grows for months toward a hosted instance's 6 GB).
-SHARED_PROFILE_ARGS = ("--test-type", f"--disk-cache-size={DISK_CACHE_BYTES}")
+# that would sit over the human's takeover view. Bound cache and renderer memory on small VPS hosts.
+SHARED_PROFILE_ARGS = (
+    "--test-type",
+    f"--disk-cache-size={DISK_CACHE_BYTES}",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-translate",
+    "--disable-component-update",
+    "--no-pings",
+    "--renderer-process-limit=4",
+    "--js-flags=--max-old-space-size=512",
+)
 
 
 def dock_argv(exe: str, user_data_dir: str, *, sandbox_bypass: Optional[bool] = None) -> list[str]:

@@ -330,7 +330,13 @@ def _(rid, params: dict) -> dict:
         share_auth=is_truthy_value(params.get("share_auth"), True),
         model=model, provider=provider)
     try:
-        result = provision_profile(request)
+        from hermes_constants import get_default_hermes_root
+        root = get_default_hermes_root(home=_launch_home())
+        if params.get("personal_role") is True and (root / "personal-data" / "assistant-v1").is_file():
+            from personal_pack.assistant.provision import create_role
+            result = create_role(root, request)
+        else:
+            result = provision_profile(request)
         receipt = ProfileCreateReceipt.of(request, result) if is_truthy_value(params.get("report", False)) else None
     except (Exception, ConfigBackendUnavailable) as e:  # health: allow BLE001 -- the request's one reply (a config outage is a SystemExit)
         # The full text (redacted) for Desktop's dialog; ``data`` carries it in the parts a client keeps.

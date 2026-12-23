@@ -16,23 +16,6 @@ from tui_gateway import server
 from tui_gateway.user_messages import AGENT_BUILD_ABANDONED
 
 
-class _InlineThread:
-    """Run the turn synchronously so tests observe its final state."""
-
-    def __init__(self, target=None, daemon=None, args=(), kwargs=None, name=None):
-        self._target, self._args, self._kwargs = target, args, kwargs or {}
-
-    def start(self):
-        if self._target is not None:
-            self._target(*self._args, **self._kwargs)
-
-    def is_alive(self):
-        return False
-
-    def join(self, timeout=None):
-        return None
-
-
 def _session(agent, **extra):
     return {
         "agent": agent, "agent_error": None, "session_key": "gw-session-key", "history": [],
@@ -43,7 +26,6 @@ def _session(agent, **extra):
 
 def _turn_env(monkeypatch, tmp_path) -> list:
     emitted: list[tuple] = []
-    monkeypatch.setattr(server.threading, "Thread", _InlineThread)
     monkeypatch.setattr(server, "_emit", lambda event_type, sid, payload=None: emitted.append((event_type, sid, payload)))
     monkeypatch.setattr(server, "_wire_callbacks", lambda sid: None)
     monkeypatch.setattr(server, "_sync_agent_model_with_config", lambda sid, session: None)
@@ -75,14 +57,16 @@ def test_turn_without_agent_is_refused_with_retryable_frame(monkeypatch, tmp_pat
         session_id="agent-sid-1", run_conversation=lambda *a, **k: {"final_response": "done"},
         clear_interrupt=lambda: None)
     emitted.clear()
-    server._run_prompt_submit("rid", "ui-sid", _session(agent), "go")
+    live = _session(agent)
+    assert server._run_prompt_submit("rid", "ui-sid", live, "go")
+    live["_run_thread"].join(timeout=10)
+    assert not live["_run_thread"].is_alive()
     assert [p["status"] for (t, _sid, p) in emitted if t == "message.complete"] == ["complete"]
     assert agent.interim_assistant_callback is None
 
 
 def test_replaced_record_build_records_reason_and_leaves_agent_unset(monkeypatch, tmp_path):
     """A build whose record was swapped mid-flight sets ``agent_ready`` AND records why nothing attached."""
-    monkeypatch.setattr(server.threading, "Thread", _InlineThread)
     monkeypatch.setattr(server, "_await_resume_history", lambda sid, current: False)
 
     sid = "replaced-record"
@@ -90,6 +74,7 @@ def test_replaced_record_build_records_reason_and_leaves_agent_unset(monkeypatch
     server._sessions[sid] = session
     try:
         server._start_agent_build(sid, session)
+        assert session["agent_ready"].wait(10)
     finally:
         server._sessions.pop(sid, None)
 
@@ -103,7 +88,6 @@ def test_build_finishing_after_close_records_reason_and_closes_orphan(monkeypatc
     records why nothing attached, exactly like the replaced-before-attach exit (#49852)."""
     from tui_gateway import entry
 
-    monkeypatch.setattr(server.threading, "Thread", _InlineThread)
     monkeypatch.setattr(entry, "ensure_mcp_discovery_started", lambda: None)
     closed: list[str] = []
     sid = "closed-mid-build"
@@ -118,6 +102,7 @@ def test_build_finishing_after_close_records_reason_and_closes_orphan(monkeypatc
     server._sessions[sid] = session
     try:
         server._start_agent_build(sid, session)
+        assert session["agent_ready"].wait(10)
     finally:
         server._sessions.pop(sid, None)
 
@@ -134,7 +119,6 @@ def test_build_failing_with_nous_auth_error_surfaces_oauth_auth_on_turn(monkeypa
     from hermes_cli.auth import AuthError
     from tui_gateway import entry
 
-    monkeypatch.setattr(server.threading, "Thread", _InlineThread)
     monkeypatch.setattr(server, "_wire_callbacks", lambda sid: None)
     monkeypatch.setattr(server, "_sync_agent_model_with_config", lambda sid, session: None)
     monkeypatch.setattr(server, "_session_cwd", lambda session: str(tmp_path))
@@ -163,6 +147,7 @@ def test_build_failing_with_nous_auth_error_surfaces_oauth_auth_on_turn(monkeypa
     server._sessions[sid] = session
     try:
         server._start_agent_build(sid, session)
+        assert session["agent_ready"].wait(10)
         init_errors = [p for (t, _s, p) in emitted if t == "error"]
         assert len(init_errors) == 1
         assert init_errors[0]["error_surface"]["layer"] == "auth"
@@ -206,10 +191,12 @@ def test_agent_error_surface_clears_on_rebuild_and_non_auth_failure(monkeypatch,
     server._sessions[sid] = session
     try:
         server._start_agent_build(sid, session)
+        assert first_ready.wait(10)
         assert session.get("agent_error_surface", {}).get("provider") == "nous"
 
         # Restart after fixing/switching model: second build fails with a non-auth error.
         assert server._restart_completed_failed_agent_build(sid, session, first_ready) is True
+        assert session["agent_ready"].wait(10)
         assert session.get("agent_error_surface") is None
 
         emitted.clear()

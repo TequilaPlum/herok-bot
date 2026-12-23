@@ -705,6 +705,12 @@ def _teardown_popped_session(session: dict | None, *, end_reason: str = "tui_clo
     """Finish a close after the caller has atomically detached the session."""
     if session is None:
         return False
+    # A queued prompt may already be waiting on ready. Wake it before joining the turn,
+    # without waiting for a busy build slot or interrupting an agent under construction.
+    with session.setdefault("agent_build_lock", threading.Lock()):
+        if (ticket := session.get("_agent_build_thread")) is not None and _agent_build_queue.cancel(ticket):
+            session.update(agent_error=AGENT_BUILD_ABANDONED, agent_error_surface=None)
+            session["agent_ready"].set()
     run_thread = session.get("_run_thread")
     if end_reason != "tui_shutdown" and run_thread is not None and run_thread is not threading.current_thread():
         try:

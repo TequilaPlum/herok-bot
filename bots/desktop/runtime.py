@@ -6,7 +6,8 @@ Layout under ``<HERMES_HOME>/bot-desktop/``: ``display`` (allocated X display nu
 published by the launcher once Xfce's bus exists), ``launcher.pid``, ``launcher.log``, ``xdg/``
 (per-profile XDG_CONFIG_HOME so two profiles never share xfconf). Everything is profile-scoped via
 ``get_hermes_home()`` so N profiles in one gateway get N desktops: one screen per bot on the shared
-machine.
+machine. On single-owner hosts, HERMES_SHARED_BOT_DESKTOP explicitly opts local profiles
+into one screen, browser and control lease within the same Hermes root.
 
 The launcher is ``launcher.sh`` next to this module; :func:`desktop_env` is what cua-driver and headed
 Chromium spawns merge in so the agent acts on this profile's screen and nowhere else.
@@ -30,7 +31,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from agent.deadline import poll_until
-from hermes_constants import get_hermes_home
+from hermes_constants import get_hermes_home, hermes_home_key, profile_layout_root
 from bots.desktop import placement
 
 
@@ -73,8 +74,39 @@ PACKAGES = {
 }
 
 
+def _shared_desktop_enabled() -> bool:
+    return os.environ.get("HERMES_SHARED_BOT_DESKTOP", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _resolve_desktop_home(home: Path) -> Path:
+    """Share only local desktops; never redirect a sandbox's lease or state to the host screen."""
+    if not _shared_desktop_enabled() or home.parent.name != "profiles" or home.name.startswith("."):
+        return home
+    from hermes_scope import current_scope
+    from terminal_backends.terminal_scope import TerminalPolicyUnavailable, build_profile_terminal_scope, terminal_env
+
+    scope = current_scope()
+    if scope is not None and not scope.is_local:
+        return home
+    resolved = Path(hermes_home_key(home))
+    root = profile_layout_root(resolved)
+    if root == resolved or root != Path(hermes_home_key(home.parent.parent)):
+        return home
+    for owner in (resolved, root):
+        if (owner / "bot-desktop" / "sandbox.json").exists():
+            return home
+        try:
+            if build_profile_terminal_scope(owner).get("TERMINAL_ENV") != "local":
+                return home
+            if hermes_home_key() == str(owner) and terminal_env("TERMINAL_ENV", "local") != "local":
+                return home
+        except TerminalPolicyUnavailable:
+            return home
+    return root
+
+
 def state_dir() -> Path:
-    return get_hermes_home() / "bot-desktop"
+    return _resolve_desktop_home(get_hermes_home()) / "bot-desktop"
 
 
 def is_supported_host() -> bool:
@@ -819,7 +851,7 @@ def _spawn_and_wait(sd: Path, wait_seconds: float) -> DesktopStatus:
             # interpreter.
             "HERMES_BD_IDLE_CMD": shlex.join(installation_command(
                 Path(project_root_str()), module=next_check_in.__module__)),
-            "HERMES_BD_HOME": str(get_hermes_home()),
+            "HERMES_BD_HOME": str(sd.parent),
             "HERMES_BD_IDLE_FIRST_DELAY": str(next_check_in(idle_stop_seconds(), 0.0)),
         })
         from browser.desktop_profile import dock_exec_line, dock_launch

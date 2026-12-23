@@ -806,9 +806,7 @@ def _deliver_to_bot_chat(job: dict, content: str, profile: str, *,
     import uuid
     from hermes_constants import get_hermes_home
     from hermes_cli.profiles import get_profile_dir
-    from bots.live_delivery import (
-        deliver_to_live_owner, find_canonical_live_owner, read_delivery_result,
-    )
+    from bots.live_delivery import deliver_to_live_owner, find_canonical_live_owner, read_delivery_result
     from cron.bot_chat_legacy import deferrable_failure, park
 
     job_id = job.get("id", "?")
@@ -821,12 +819,8 @@ def _deliver_to_bot_chat(job: dict, content: str, profile: str, *,
         from hermes_cli.config_effective import load_user_config_effective
         suppress_notification = for_failure and not warning_notifications_enabled(
             BOT_CHAT_POLICY_PLATFORM, load_user_config_effective(home / "config.yaml"))
-        # run_one_job/claim_fire attach the durable execution id before delivery. The
-        # transient fallback supports direct helper callers, never deduping recurring
-        # runs by their (potentially identical) output or previous last_run timestamp.
-        run_id = job.get("execution_id")
-        if not run_id:
-            run_id = job.setdefault("_bot_chat_run_id", uuid.uuid4().hex)
+        # run_one_job/claim_fire attach execution_id before delivery; fallback is for direct helpers only.
+        run_id = job.get("execution_id") or job.setdefault("_bot_chat_run_id", uuid.uuid4().hex)
         key = hashlib.sha256(json.dumps(
             [str(source_home), job_id, str(run_id), str(home)],
             ensure_ascii=False, separators=(",", ":"),
@@ -835,13 +829,17 @@ def _deliver_to_bot_chat(job: dict, content: str, profile: str, *,
         receipt = read_delivery_result(home, key)
         target = f"bot-chat:{profile_label}"
         if receipt is None and suppress_notification:
-            # Suppression is a durable disposition, not a send: the failure notice is booked
-            # against the job and never handed to the owner (the target profile hides
-            # warning notifications).
-            job.setdefault("_bot_chat_delivery_receipts", {})[target] = {
-                "status": "suppressed", "delivery_id": key}
+            # Suppression is a durable disposition, not a send (target hides warning notifications).
+            job.setdefault("_bot_chat_delivery_receipts", {})[target] = {"status": "suppressed", "delivery_id": key}
             job["_notification_all_targets_suppressed"] = True
             return None
+        if receipt is None and not for_failure:
+            try:
+                from personal_pack.hub.routing import maybe_route_bot_chat
+                if maybe_route_bot_chat(job, content, source_home, home, key, target):
+                    return None
+            except Exception as exc:  # health: allow BLE001 -- personal routing must fail open to Bot Chat
+                logger.warning("Job '%s': personal inbox routing failed, falling back to Bot Chat: %s", job_id, exc)
         if receipt is None:
             try:
                 owner = find_canonical_live_owner(home)

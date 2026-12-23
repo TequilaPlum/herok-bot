@@ -75,8 +75,9 @@ _listeners: list[Callable[[str, Lease], None]] = []
 def _path(profile_key: Optional[str]) -> Path:
     """``profile_key`` is the HERMES_HOME path of the profile whose lease is meant (the RFB bridge
     serves several profiles from one process); ``None`` means the current profile."""
+    from bots.desktop.runtime import _resolve_desktop_home
     home = Path(profile_key) if profile_key else get_hermes_home()
-    return home / "bot-desktop" / "lease.json"
+    return _resolve_desktop_home(home) / "bot-desktop" / "lease.json"
 
 
 def _read(path: Path) -> Lease:

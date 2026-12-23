@@ -5,8 +5,8 @@ Two decisions live here so ``web_server._build_uvicorn_server`` and
 drift apart:
 
 1. **Cadence** (``listener_ws_ping``): which ``ws_ping_interval`` / ``ws_ping_timeout`` a bind gets.
-   Loopback never pings: the ping runs ON the agent event loop, a GIL-holding worker call can
-   starve it, and a dead local client sends a real FIN/RST anyway. A non-loopback bind reads
+   Direct loopback never pings: the ping runs ON the agent event loop, a GIL-holding worker call can
+   starve it, and a dead local client sends a real FIN/RST anyway. A non-loopback bind or a proxied Webapp reads
    ``dashboard.ws_ping_interval`` / ``ws_ping_timeout`` (default 20/20); an explicit ``null`` or
    ``0`` for either turns the ping off, for a ``0.0.0.0`` bind that only local clients reach
    (#88617).
@@ -67,15 +67,17 @@ def _ws_ping_setting(dash_cfg: Mapping[str, Any], key: str) -> Any:
     return number
 
 
-def listener_ws_ping(host: str, dash_cfg: Mapping[str, Any]) -> tuple[Optional[float], Optional[float]]:
+def listener_ws_ping(
+    host: str, dash_cfg: Mapping[str, Any], *, proxied: bool = False,
+) -> tuple[Optional[float], Optional[float]]:
     """``(ws_ping_interval, ws_ping_timeout)`` for a listener bound to *host*.
 
-    ``(None, None)`` (no protocol ping) on loopback, and on any bind whose config sets either key
+    ``(None, None)`` (no protocol ping) on direct loopback, and on any bind whose config sets either key
     to ``null`` or ``0``. Otherwise the configured cadence, defaulting to 20/20.
     """
     from hermes_cli.web_server_boundary import _LOOPBACK_HOST_VALUES
 
-    if host in _LOOPBACK_HOST_VALUES:
+    if not proxied and host in _LOOPBACK_HOST_VALUES:
         return None, None
     if not isinstance(dash_cfg, Mapping):  # a malformed ``dashboard:`` section reads as unset
         dash_cfg = {}

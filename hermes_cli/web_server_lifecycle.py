@@ -630,6 +630,7 @@ def _uvicorn_console_logging() -> None:
 
 
 def build_listener_server(served_app, host: str, port: int, *, auth_required: bool,
+                          proxied: bool = False,
                           ws_ping: Optional[tuple[Optional[float], Optional[float]]] = None,
                           timeout_graceful_shutdown: Optional[float] = 3, lifespan: str = "auto"):
     """uvicorn ``Config`` + ``Server`` for a dashboard or gateway-session listener (FastAPI-free, so
@@ -639,8 +640,8 @@ def build_listener_server(served_app, host: str, port: int, *, auth_required: bo
     minutes, so uvicorn misses the pong and drops a healthy local socket (#53773/#48445/#50005).
     The ping only detects half-open connections (proxy 524, dropped tunnels), impossible on
     loopback where a dead client sends a real FIN/RST -> WebSocketDisconnect. So: no ping on
-    loopback; non-loopback sits behind a Cloudflare Tunnel (~100s idle) and keeps a config-driven
-    cadence (dashboard.ws_ping_interval/_timeout, #79635) defaulting to 20/20, failed only after
+    direct loopback; remote and proxied Webapp listeners may sit behind a tunnel (~100s idle)
+    and keep a config-driven cadence (dashboard.ws_ping_interval/_timeout, #79635) defaulting to 20/20, failed only after
     two consecutive missed pongs while the detection budget stays under that idle cap (#165247: one
     miss is a suspended client, not a gone peer). An explicit ``null``/``0`` turns the ping off for
     a local-only ``0.0.0.0`` bind (#88617). Both rules live in ``web_server_keepalive``, shared
@@ -663,7 +664,7 @@ def build_listener_server(served_app, host: str, port: int, *, auth_required: bo
     # bind, or a loopback bind behind a public URL / tunnel, which engages the auth gate) compresses.
     per_message_deflate = auth_required or host not in _LOOPBACK_HOST_VALUES
     if ws_ping is None:
-        ws_ping = listener_ws_ping(host, dash_cfg)
+        ws_ping = listener_ws_ping(host, dash_cfg, proxied=proxied)
     _uvicorn_console_logging()
     config = uvicorn.Config(
         served_app, host=host, port=port, log_level="warning", log_config=None,

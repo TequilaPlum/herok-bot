@@ -1307,6 +1307,13 @@ def test_interrupt_drops_queued_prompt_for_session():
         server._sessions.pop("sid", None)
 
 
+@pytest.fixture
+def gateway_threading(monkeypatch):
+    """Capture only the gateway's deferred turn, not SQLite or plugin workers."""
+    monkeypatch.setattr(server, "threading", types.SimpleNamespace(**vars(threading)))
+
+
+@pytest.mark.usefixtures("gateway_threading")
 def test_interrupt_before_agent_ready_prevents_late_turn_start(monkeypatch):
     """Stop during lazy agent startup must not start the turn after init finishes."""
     threads = []
@@ -1367,6 +1374,7 @@ def test_interrupt_before_agent_ready_prevents_late_turn_start(monkeypatch):
         server._sessions.pop("sid", None)
 
 
+@pytest.mark.usefixtures("gateway_threading")
 def test_cancelled_turn_before_agent_ready_emits_error_event(monkeypatch):
     """A turn cancelled during lazy agent startup must surface an error event.
 
@@ -1445,6 +1453,7 @@ def test_cancelled_turn_before_agent_ready_emits_error_event(monkeypatch):
         server._sessions.pop("sid", None)
 
 
+@pytest.mark.usefixtures("gateway_threading")
 def test_session_not_running_before_agent_ready_emits_error_event(monkeypatch):
     """When `running` is cleared by something other than an explicit interrupt
     (e.g. a concurrent session.create race that resets the flag), the deferred
@@ -1511,6 +1520,7 @@ def test_session_not_running_before_agent_ready_emits_error_event(monkeypatch):
         server._sessions.pop("sid", None)
 
 
+@pytest.mark.usefixtures("gateway_threading")
 def test_slow_agent_build_delivers_prompt_instead_of_timing_out(monkeypatch):
     """#63078 server-side half: a deferred build slower than the old 30s
     ``_wait_agent`` cliff must NOT eat the first message. The patient wait
@@ -1588,6 +1598,7 @@ def test_slow_agent_build_delivers_prompt_instead_of_timing_out(monkeypatch):
         server._sessions.pop("sid", None)
 
 
+@pytest.mark.usefixtures("gateway_threading")
 def test_slow_agent_build_emits_keyed_progress_notice(monkeypatch):
     """Past the slow threshold the patient wait must tell the user once
     (keyed notification.show) and clear the notice when the build lands —
@@ -1666,6 +1677,7 @@ def test_slow_agent_build_emits_keyed_progress_notice(monkeypatch):
         server._sessions.pop("sid", None)
 
 
+@pytest.mark.usefixtures("gateway_threading")
 def test_agent_build_failure_surfaces_error_and_drops_turn(monkeypatch):
     """When the build itself FAILS (agent_error set when ready fires), the
     prompt must not run and the failure must reach the client as a visible

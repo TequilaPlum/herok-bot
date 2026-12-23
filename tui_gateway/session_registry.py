@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import re
 
+from agent.memory_provider import ctx_bound as _bind_build_context, spawn_context_thread as _spawn_build_thread
+
+from .builds.scheduler import AgentBuildQueue
 from .method_ctx import bind_module
 from .resume import read_with_retry as _resume_read_with_retry
 
+
+_agent_build_queue = AgentBuildQueue(max_workers=4)
+
+
 def _wait_agent(session: dict, rid: str, timeout: float = 30.0) -> dict | None:
     ready = session.get("agent_ready")
+    # Synchronous commands need their agent too. Background crash recovery keeps FIFO priority.
+    if ready is not None and not ready.is_set() and not session.get("_auto_continue_scheduled"):
+        if (ticket := session.get("_agent_build_thread")) is not None:
+            _agent_build_queue.promote(ticket)
     if ready is not None and not ready.wait(timeout=timeout):
         return _err(rid, 5032, AGENT_STILL_STARTING)
     return _err(rid, 5032, err) if (err := session.get("agent_error")) else None
@@ -230,18 +241,12 @@ def _start_agent_build(sid: str, session: dict) -> None:
     if session.get("lazy") and _child_run_active(
             str(session.get("session_key") or ""), session.get("profile_home") or None):
         return
-    with session.setdefault("agent_build_lock", threading.Lock()):
-        if ready.is_set() or session.get("agent_build_started"):
-            return
-        session["agent_build_started"] = True
-        session.pop("lazy", None)  # now genuinely mid-construction: restore the "still starting" eviction exemption
-    key = session["session_key"]
 
     def _build() -> None:
         with _sessions_lock:
             current = _sessions.get(sid)
-        if current is None:
-            # Closed/reaped before the build started: nothing will ever attach an agent to this
+        if current is not session:
+            # Closed/replaced before dispatch: nothing will ever attach an agent to this
             # record, yet ``agent_ready`` must be set so a prompt waiting on it fails instead of hanging.
             session["agent_error"] = AGENT_BUILD_ABANDONED
             session["agent_error_surface"] = None
@@ -314,15 +319,34 @@ def _start_agent_build(sid: str, session: dict) -> None:
                 **({"code": "provider_not_configured"} if isinstance(e, ProviderNotConfiguredError) else {}),
                 **({"error_surface": auth_or_provider_surface} if auth_or_provider_surface is not None else {})})
         finally:
-            _finish_agent_build(
-                sid, key, current, notify_registered=notify_registered, scopes=scopes, session_db=session_db,
-                persistence=persistence)
-            ready.set()
+            try:
+                _finish_agent_build(
+                    sid, key, current, notify_registered=notify_registered, scopes=scopes, session_db=session_db,
+                    persistence=persistence)
+            finally:
+                ready.set()
 
-    build_thread = threading.Thread(target=_build, daemon=True)
-    # _wait_agent_for_prompt handle: dead thread + unset agent_ready = died hard; waiters must not sit out the cap.
-    session["_agent_build_thread"] = build_thread
-    build_thread.start()
+    with session.setdefault("agent_build_lock", threading.Lock()):
+        if ready.is_set() or session.get("agent_ready") is not ready:
+            return
+        interactive = bool(session.get("running"))
+        if session.get("agent_build_started"):
+            if interactive and (ticket := session.get("_agent_build_thread")) is not None:
+                _agent_build_queue.promote(ticket)
+            return
+        if session.get("_closing"):
+            session.update(agent_error=AGENT_BUILD_ABANDONED, agent_error_surface=None)
+            ready.set()
+            return
+        key = session["session_key"]
+        session["agent_build_started"] = True
+        session.pop("lazy", None)  # queued builds have the same reaper exemption as active ones
+        try:
+            session["_agent_build_thread"] = _agent_build_queue.submit(_build, interactive=interactive)
+        except RuntimeError as exc:
+            session.update(agent_error=agent_init_failed_message(exc), agent_error_surface=None)
+            ready.set()
+            logger.exception("Could not start agent build sid=%s", sid)
 
 
 def _sess_nowait(params, rid):
@@ -560,11 +584,13 @@ def _finalize_superseded_runtimes(stale: list[tuple[str, dict]]) -> None:
 def _schedule_agent_build(sid: str, delay: float = 0.05) -> None:
     """Pre-warm a deferred session's agent off the response path (session.create + cold resume; _sess() also builds on demand)."""
 
+    session = _sessions.get(sid)
+
     def _run():
-        if (session := _sessions.get(sid)) is not None:
+        if session is not None and _sessions.get(sid) is session:
             _start_agent_build(sid, session)
             _maybe_notify_auto_prune(sid, session.get("profile_home"))
-    timer = threading.Timer(delay, _run)
+    timer = threading.Timer(delay, _bind_build_context(_run))
     timer.daemon = True
     timer.start()
 
@@ -664,7 +690,7 @@ def _schedule_resume_hydration(sid: str, stored_id: str, db, *, close_db: bool =
                 except Exception:
                     logger.debug("failed to close resume db for %s", sid, exc_info=True)
             _release_persistence(persistence)
-    threading.Thread(target=_run, daemon=True).start()
+    _spawn_build_thread(_run, name="tui-resume-history").start()
 
 
 def _session_pending_kind(sid: str) -> str:

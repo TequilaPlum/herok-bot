@@ -127,7 +127,7 @@ async def _open_rfb(profile_home: Path):
         if _bd_runtime.sandbox_screen_running():
             relay = _bd_runtime.open_rfb_stream()
         else:
-            sock = profile_home / "bot-desktop" / "rfb.sock"
+            sock = _bd_runtime.state_dir() / "rfb.sock"
             if not sock.exists():
                 raise OSError("rfb.sock missing")
             reader, writer = await asyncio.open_unix_connection(str(sock))
@@ -148,11 +148,12 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
     """Pump RFB bytes between the viewer socket (already accepted) and THIS profile's Xvnc, gated by
     the lease."""
     from hermes_constants import hermes_home_key
-    from bots.desktop import lease as _lease
+    from bots.desktop import lease as _lease, runtime as _bd_runtime
     from bots.desktop.rfb_filter import RfbClientFilter
 
     profile_home = str(info["hermes_home"])
-    profile_key = hermes_home_key(profile_home)
+    desktop_home = _bd_runtime._resolve_desktop_home(Path(profile_home))
+    desktop_key = hermes_home_key(desktop_home)
     viewer_id = str(info.get("viewer_id") or info.get("user_id") or "viewer")
     try:
         reader, writer, relay = await _open_rfb(Path(profile_home))
@@ -163,7 +164,7 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
 
     loop = asyncio.get_running_loop()
     evicted = asyncio.Event()
-    held = {"ever": _lease.viewer_may_send_input(viewer_id, profile_key=profile_home)}
+    held = {"ever": _lease.viewer_may_send_input(viewer_id, profile_key=desktop_key)}
     # Input gate cache: reading lease.json per client message (a stat + read on the event loop for
     # every pointer move) is replaced by a decision refreshed on this process's on_change callback
     # and by a file re-read at most every _LEASE_REFRESH_S, so another process's takeover still lands.
@@ -171,7 +172,7 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
 
     def _refresh_allowed(lease=None) -> None:
         if lease is None:
-            lease = _lease.get(profile_key=profile_home)
+            lease = _lease.get(profile_key=desktop_key)
         allowed["input"] = lease.holder == _lease.HUMAN and lease.viewer_id == viewer_id
         allowed["at"] = loop.time()
 
@@ -181,7 +182,7 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
         return bool(allowed["input"])
 
     def _on_lease(key: str, lease) -> None:
-        if key != profile_key:
+        if hermes_home_key(_bd_runtime._resolve_desktop_home(Path(key))) != desktop_key:
             return
         loop.call_soon_threadsafe(_refresh_allowed, lease)
         if _should_evict(held, lease, viewer_id):
@@ -191,7 +192,7 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
     rfb_filter = RfbClientFilter(_may_send_input)
 
     viewer_closed = asyncio.Event()
-    activity_file = Path(profile_home) / "bot-desktop" / "activity"
+    activity_file = desktop_home / "bot-desktop" / "activity"
     stamped = {"at": 0.0}
 
     def _stamp_activity() -> None:
@@ -262,8 +263,8 @@ async def _bridge(ws: WebSocket, info: dict) -> None:
         # Closing the viewer window hands control back. A DROPPED link (laptop lid, Wi-Fi, 1006)
         # keeps the human's exclusion: they may be mid-login on that screen and the agent must not
         # resume into it. The Desktop reconnects into the same lease, or the human hands back.
-        if viewer_closed.is_set() and _lease.viewer_may_send_input(viewer_id, profile_key=profile_home):
-            _lease.release(viewer_id, profile_key=profile_home)
+        if viewer_closed.is_set() and _lease.viewer_may_send_input(viewer_id, profile_key=desktop_key):
+            _lease.release(viewer_id, profile_key=desktop_key)
         try:
             await ws.close()
         except Exception:  # already closed by the peer or by an eviction
