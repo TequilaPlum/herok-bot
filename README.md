@@ -1,245 +1,181 @@
-<p align="center">
-  <img src="assets/banner.png" alt="Hermes Agent" width="100%">
-</p>
+# Hermes Bot (Personal Edition)
 
-# Hermes Agent ☤
-<p align="center">
-  <a href="https://hermes-agent.nousresearch.com/">Hermes Agent</a> | <a href="https://hermes-agent.nousresearch.com/">Hermes Desktop</a>
-</p>
-<p align="center">
-  <a href="https://hermes-agent.nousresearch.com/docs/"><img src="https://img.shields.io/badge/Docs-hermes--agent.nousresearch.com-FFD700?style=for-the-badge" alt="Documentation"></a>
-  <a href="https://discord.gg/NousResearch"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
-  <a href="https://github.com/NousResearch/hermes-agent/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="License: MIT"></a>
-  <a href="https://nousresearch.com"><img src="https://img.shields.io/badge/Built%20by-Nous%20Research-blueviolet?style=for-the-badge" alt="Built by Nous Research"></a>
-  <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/Lang-中文-red?style=for-the-badge" alt="中文"></a>
-  <a href="README.ur-pk.md"><img src="https://img.shields.io/badge/Lang-اردو-green?style=for-the-badge" alt="اردو"></a>
-  <a href="README.es.md"><img src="https://img.shields.io/badge/Lang-Español-orange?style=for-the-badge" alt="Español"></a>
-</p>
+**English** | [中文](README.zh-CN.md) | [Architecture Deep Dive (中文)](PERSONAL_ARCHITECTURE.md)
 
-**The self-improving AI agent built by [Nous Research](https://nousresearch.com).** It's the only agent with a built-in learning loop — it creates skills from experience, improves them during use, nudges itself to persist knowledge, searches its own past conversations, and builds a deepening model of who you are across sessions. Run it on a $5 VPS, a GPU cluster, or serverless infrastructure that costs nearly nothing when idle. It's not tied to your laptop — talk to it from Telegram while it works on a cloud VM.
+[![Built on Hermes Agent](https://img.shields.io/badge/Built%20on-NousResearch%2Fhermes--agent-6366f1?style=flat-square)](https://github.com/NousResearch/hermes-agent)
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
 
-Use any model you want — [Nous Portal](https://portal.nousresearch.com), OpenRouter, OpenAI, your own endpoint, and [many others](https://hermes-agent.nousresearch.com/docs/integrations/providers). Switch with `hermes model` — no code changes, no lock-in.
+A self-hosted personal multi-assistant system built on [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent).
 
-<table>
-<tr><td><b>A real terminal interface</b></td><td>Full TUI with multiline editing, slash-command autocomplete, conversation history, interrupt-and-redirect, and streaming tool output.</td></tr>
-<tr><td><b>Lives where you do</b></td><td>Telegram, Discord, Slack, WhatsApp, Signal, and CLI — all from a single gateway process. Voice memo transcription, cross-platform conversation continuity.</td></tr>
-<tr><td><b>A closed learning loop</b></td><td>Agent-curated memory with periodic nudges. Autonomous skill creation after complex tasks. Skills self-improve during use. FTS5 session search with LLM summarization for cross-session recall. <a href="https://github.com/plastic-labs/honcho">Honcho</a> dialectic user modeling. Compatible with the <a href="https://agentskills.io">agentskills.io</a> open standard.</td></tr>
-<tr><td><b>Scheduled automations</b></td><td>Built-in cron scheduler with delivery to any platform. Daily reports, nightly backups, weekly audits — all in natural language, running unattended.</td></tr>
-<tr><td><b>Delegates and parallelizes</b></td><td>Spawn isolated subagents for parallel workstreams. In Desktop, choose their provider, model, and limits under Settings → Model → Subagents, then Apply the complete route. Write Python scripts that call tools via RPC, collapsing multi-step pipelines into zero-context-cost turns.</td></tr>
-<tr><td><b>Runs anywhere, not just your laptop</b></td><td>Six built-in terminal backends — local, Docker, SSH, Modal, Daytona, and Vercel Sandbox — plus plugin backends such as Singularity/Apptainer. Daytona and Modal offer serverless persistence — your agent's environment hibernates when idle and wakes on demand, costing nearly nothing between sessions. Run it on a $5 VPS or a GPU cluster.</td></tr>
-<tr><td><b>Research-ready</b></td><td>Batch trajectory generation, trajectory compression for training the next generation of tool-calling models.</td></tr>
-</table>
+Upstream Hermes provides an excellent multi-profile agent runtime, permanent bot chats, and a cross-platform WebApp/Desktop UI. **Hermes Bot (Personal Edition)** adds an opt-in personal assistant layer on top—combining the narrow-scope specialist workflow and distraction-free mobile ergonomics popularized by **Grok Bot** with **full local data ownership, prompt-cache discipline, and deterministic zero-LLM memory governance**.
+
+> **Scope & Opt-In Design:** All personal assistant extensions activate only when `<HERMES_HOME>/personal-data/assistant-v1` is present. Without that marker, the runtime preserves upstream Hermes behavior.
 
 ---
 
-## Quick Install
+## Why This Exists
 
-### Linux, macOS, WSL2
+Upstream Hermes Bot Mode is intentionally designed as a general-purpose developer container (*"a UI over profiles... no background daemons, no extra storage"*). Using it as a single-user, high-frequency daily assistant across study, job search, fitness, email triage, and daily briefings surfaced six concrete engineering gaps:
+
+1. **Long conversations lose the thread** after side questions or context compaction, and models frequently confuse "I demonstrated this" with "the user mastered this."
+2. **Flat `MEMORY.md` degrades over time**: expired deadlines linger, corrected facts reappear, deleted memories get re-extracted, and background review can leak private habits into shared skills.
+3. **Cache invalidation and unnecessary compaction inflate cost**: non-OpenAI routes with ~5-minute implicit prefix caches were modeled with OpenAI's 30-minute refresh window, and background pre-compaction triggered even when net token savings were negligible.
+4. **Forced-thinking models stalled on smart approval**: upstream `approval/smart.py` capped verdict output at `max_tokens=16`, which thinking models exhausted on hidden reasoning and returned empty responses, escalating routine reads to manual approval timeouts.
+5. **Cloning a role leaked private state**: duplicating a profile copied `MEMORY.md` and `USER.md` alongside the role definition.
+6. **Self-hosting ergonomics vs. Grok Bot**: running 6 separate Xvnc/Chromium desktops on a single VPS wastes RAM and forces repeated logins, while noisy cron outputs pollute main chats instead of arriving as quiet, actionable mobile notifications.
+
+---
+
+## Comparison: Upstream Hermes vs. Grok Bot vs. Hermes Bot
+
+| Dimension | Upstream Hermes Bot Mode | Grok Bot | Hermes Bot (Personal Edition) |
+|---|---|---|---|
+| **Primary Target** | General multi-agent workbench & multi-host teams | Consumer specialist bots in a polished mobile UI | Single-user daily specialist bots, self-hosted end to end |
+| **Memory & Governance** | `MEMORY.md` / `USER.md` + `state.db` + LLM review | Cloud-managed, opaque retention | **6-layer deterministic memory**: compaction-safe working focus, offline zero-LLM P1/P2 Dreams with 32-version rollback & forget tombstones, explicit style prefs, decaying adaptation, structured records |
+| **Prompt Cache & Cost** | 30m OpenAI TTL assumption; 12% pre-compaction band; `max_tokens=16` smart approval | Managed cloud billing | **Prefix-safe per-turn injection**, per-route `route_ttl_ceilings` (e.g. `5m`), low-yield pre-compaction throttling, `max_tokens=512` thinking-model approval fix |
+| **Role Creation & Privacy** | Profile cloning can copy source memory/state | Preset + guided bot creation | Atomic `create_role()` across CLI/Chat/UI; cloning copies role & skills only—**never** chat history, `MEMORY.md`, `USER.md`, or active cron jobs |
+| **Proactive Alerts & Mobile** | Cron posts straight into Bot Chat | Native mobile push | **Three-way cron routing** (silent suppress / Personal Hub + VAPID-encrypted PWA Web Push with quiet hours & snooze / fail-open urgent chat alert) |
+| **Cloud Browser / Desktop** | 1 profile = 1 isolated Xvnc + Chromium instance | Cloud sandbox | Optional `HERMES_SHARED_BOT_DESKTOP=1` sharing one persistent desktop/browser login state across local non-sandbox profiles |
+| **Daily Chat Ergonomics** | Developer-oriented telemetry & tool traces | Clean mobile chat, minimal noise | Distraction-free chat (natural-language progress cues, `MEDIA:` artifact cards, highlight-to-quote correction, 4-chat LRU hot-swap, Grok Noir theme, mobile PWA) |
+| **Data Ownership & Models** | Local & model-agnostic | Closed, vendor-locked | **100% local SQLite/files, MIT-licensed, model-agnostic** |
+
+---
+
+## Key Engineering Highlights
+
+### 1. Six-Layer Deterministic Memory (`personal_pack/assistant/`)
+Instead of dumping everything into one file, state is split by lifetime, scope, and write path:
+
+| Layer | Module / Store | Scope | Governance |
+|---|---|---|---|
+| **L0 Base** | `SOUL.md`, `memories/{MEMORY,USER}.md`, `state.db` | Per profile | Fixed system-prompt prefix; background review strips `skill_manage` write access so private habits never leak into shared skills |
+| **L1 Working Focus** | `focus.py` (`focus.sqlite3`) | Profile + rotation-stable session | Captures a 24-message snapshot *before* turn-start compaction; suspends main task during side queries (`interrupted`); tracks `taught` / `attempted` / `mastered` strictly by evidence; 72h TTL |
+| **L2 Layered Dreams** | `dreams.py`, `dream_layers/` (`dreams.sqlite3`) | Per profile | Hourly **offline, zero-LLM** incremental scan inside a `PrivateNetwork=yes` systemd unit; separates permanent facts (P1) from expiring tasks/deadlines (P2); supersedes conflicts; keeps 32 rollback versions and **forget tombstones** so deleted facts never resurrect |
+| **L3 Explicit Preferences** | `preferences.py` (`style.sqlite3` / `shared-style.sqlite3`) | Per profile or explicit global | Constrained 7-style grammar; persists only on explicit "from now on / default" directives; cleanly decoupled from operational permissions |
+| **L4 Decaying Adaptation** | `adaptation.py`, `review.py` (`adaptation.sqlite3`) | Per profile | Stores only 8 enum codes (never raw user utterances); promotes after 2 occurrences within 3 days/10 turns; starts at 7-day TTL, caps at 14 days, and decays automatically; overridden by L3 or in-turn instructions |
+| **L5 Records & Domain Index** | `hub/records.py`, `course_index.py` | Private or explicit shared | Structured ledgers managed via CLI/Skill/UI plus domain timeliness index injected on demand |
+
+### 2. Prompt-Cache Discipline & Runtime Reliability
+- **Prefix-Safe Injection** ([`agent/turn_context.py`](agent/turn_context.py)): Dynamic personal notes are merged into the current turn's user context only—never mutating past turns, never rebuilding the system prompt mid-session, and never swapping tool lists.
+- **Per-Route Cache TTL Ceilings** ([`agent/prompt_cache_clock.py`](agent/prompt_cache_clock.py)): Adds `prompt_caching.route_ttl_ceilings` so routes with shorter implicit cache lifetimes (such as 5m windows) track freshness accurately.
+- **Low-Yield Pre-Compaction Throttling** ([`agent/prepared_compaction.py`](agent/prepared_compaction.py)): Defers speculative background compaction when headroom is still ample and net reclaimable tokens are tiny, avoiding wasted summarization calls and cache churn.
+- **Thinking-Model Smart Approval Fix** ([`approval/smart.py`](approval/smart.py)): Raises `_VERDICT_MAX_TOKENS` from `16` to `512` so forced-thinking models do not burn the entire token budget on hidden reasoning and return empty verdicts.
+- **Bounded Agent Build Queue** ([`tui_gateway/builds/scheduler.py`](tui_gateway/builds/scheduler.py)): Separates interactive demand slots from speculative prewarm slots with burst-limiting so continuous traffic never starves recovery.
+
+### 3. Grok Bot-Grade Daily UX & Mobile PWA (`apps/desktop/`)
+- **Noise-Reduced Chat Experience**: Maps raw tool telemetry to concise natural-language progress hints (`simple-progress-copy.ts`), hides internal reasoning noise by default, and renders `MEDIA: <path>` outputs as clickable preview/download cards.
+- **Fast Multi-Bot Switching**: Simplified Bot Messenger sidebar, dedicated mobile single-screen navigation (`bot-phone-navigation.tsx`), long-press touch actions, highlight-to-quote inline correction (`selection-quote.tsx`), and an LRU 4-chat hot-swap cap (`store/bot-tile-cap.ts`).
+- **Personal Hub & Encrypted Web Push** (`apps/desktop/src/app/personal-hub/`, `personal_pack/hub/`): Unified inbox for background alerts, quiet hours, snooze, private/shared records management, and VAPID-encrypted (`aes128gcm`) Web Push to desktop and mobile PWA without sending message contents through third-party push relays.
+
+### 4. Three-Way Cron Routing & Safe Cross-Bot Coordination
+- **Notification Routing** ([`cron/scheduler_delivery.py`](cron/scheduler_delivery.py) -> [`personal_pack/hub/routing.py`](personal_pack/hub/routing.py)):
+  1. **Silent suppress**: whitelisted jobs reporting `[SILENT]` or verified no-change status are suppressed without polluting chat history.
+  2. **Personal Hub + Push**: routine updates go to the inbox with 30-minute fingerprint dedup and quiet-hour respect without waking the chat model.
+  3. **Conservative fail-open**: errors, attachments, urgent deadlines/risks, or inbox failures always fall back to the main Bot Chat.
+- **Explicit Cross-Bot Boundaries** ([`personal_pack/assistant/coordination.py`](personal_pack/assistant/coordination.py)): The root coordinator (`default`) can dispatch tasks directly to local specialist bots during user turns, while private summaries and background to-dos require an explicit, 7-day-expiring, one-command-revocable authorization ledger (`coordination.sqlite3`).
+
+### 5. Single-Host Shared Cloud Desktop
+- Setting `HERMES_SHARED_BOT_DESKTOP=1` lets local, non-sandboxed profiles under the same Hermes root share a single Xvnc/Xfce desktop, persistent Chromium login state, and unified display lease—making a 6-bot personal matrix practical on a modest VPS.
+
+---
+
+## System Overview
+
+```text
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Client: Desktop WebApp & Same-Origin Mobile PWA (apps/desktop)          │
+│ · Simplified Bot Sidebar + 4-Chat LRU Hot-Swap + Grok Noir Theme        │
+│ · Personal Hub: Inbox / Quiet Hours / Snooze / Records / VAPID Push     │
+│ · Quote-to-Correct, MEDIA Artifact Cards, Natural Progress Cues         │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ HTTPS (Caddy) / WS Keepalive / Basic Auth
+┌───────────────────────────────────▼─────────────────────────────────────┐
+│ Gateway & Web Server (hermes_cli/web_server.py + tui_gateway/)          │
+│ · /api/personal/* (owner Basic Auth only)                               │
+│ · Atomic role creation (profiles.create -> personal_pack/provision.py)  │
+│ · Bounded AgentBuildQueue & optional HERMES_SHARED_BOT_DESKTOP=1        │
+└──────────────────┬───────────────────────────────────┬──────────────────┘
+                   │ Authenticated User Turn           │ Cron Delivery
+┌──────────────────▼────────────────────┐  ┌───────────▼──────────────────┐
+│ Turn Pipeline (agent/turn_context.py) │  │ Three-Way Notification Router│
+│ · Pre-compaction 24-msg snapshot      │  │ · No change -> Suppressed    │
+│ · Prefix-safe per-turn note injection │  │ · Routine   -> Personal Hub  │
+│ · 5m TTL ceiling + compaction throttle│  │ · Urgent    -> Main Bot Chat │
+└──────────────────┬────────────────────┘  └───────────┬──────────────────┘
+                   │                                   │
+┌──────────────────▼────────────────────┐  ┌───────────▼──────────────────┐
+│ Cognitive & Memory Layer              │  │ Offline Daemons (deploy/)    │
+│ personal_pack/assistant/              │  │ · hermes-inbox.service       │
+│ · focus · dreams · preferences        │  │   (Inbox + VAPID Web Push)   │
+│ · adaptation · course_index · teaching│  │ · hermes-personal-review     │
+│ · coordination · metrics              │  │   (Hourly zero-LLM, offline) │
+└───────────────────────────────────────┘  └──────────────────────────────┘
+```
+
+---
+
+## Quick Start
+
+### 1. Local Setup (Opt-In Personal Matrix)
+
+Install Hermes using the upstream workflow (`source ./activate` or `uv`), then bootstrap the personal pack into an isolated `HERMES_HOME` (or `~/.hermes`):
 
 ```bash
-curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
+# Bootstrap shared skills, scripts, and specialist bot profiles (routines disabled by default)
+python3 personal_pack/bootstrap_bots.py \
+  --hermes-home ~/.hermes \
+  --provider openrouter \
+  --model your-preferred-model \
+  --auth-user admin \
+  --auth-password "choose-a-strong-password"
 ```
 
-### Windows (native, PowerShell)
+This creates the opt-in activation marker at `~/.hermes/personal-data/assistant-v1` and provisions a customizable starter matrix (Chief Coordinator, Study Assistant, Offer Tracker, Fitness Coach, Mail Butler, and AI Briefing), plus a `grokbot-migrator` skill for importing prompts and memories from existing Grok Bots.
 
-> **Heads up:** Native Windows runs Hermes without WSL — CLI, gateway, TUI, and tools all work natively. If you'd rather use WSL2, the Linux/macOS one-liner above works there too. Found a bug? Please [file issues](https://github.com/NousResearch/hermes-agent/issues).
+### 2. Self-Hosted VPS Deployment (`deploy/`)
 
-Run this in PowerShell:
-
-```powershell
-iex (irm https://hermes-agent.nousresearch.com/install.ps1)
-```
-
-The source installer delegates Python 3.14, Node.js, npm, pnpm, ripgrep, FFmpeg,
-and Python dependencies to PM. If Git is absent, it stages the verified Git
-for Windows archive in Hermes' tool store. It does not replace your system Git.
-See [installation methods](https://hermes-agent.nousresearch.com/docs/getting-started/installation)
-for the separate MSIX/App Installer package and its update ownership.
-
-> **Android / Termux:** A signed APT repository is available for aarch64 devices, with a `stable` channel (tagged releases) and a prerelease `canary` channel. The package includes Python, Node.js, and the TUI. Use the [Termux guide](https://hermes-agent.nousresearch.com/docs/getting-started/termux), not the desktop/server installer script.
->
-> **Windows:** Native Windows is fully supported — the PowerShell one-liner above installs everything. If you'd rather use WSL2, the Linux command works there too. Native Windows install lives under `%LOCALAPPDATA%\hermes`; WSL2 installs under `~/.hermes` as on Linux.
-
-After installation:
+The `deploy/` directory provides idempotent scripts for Debian/Ubuntu hosts with Caddy HTTPS, 4 GB swap for Chromium, and systemd units for the gateway, encrypted push daemon, and network-isolated hourly memory review:
 
 ```bash
-source ~/.bashrc    # reload shell (or: source ~/.zshrc)
-hermes              # start chatting!
+# 1. Configure your VPS target locally (gitignored)
+cp deploy/.env.vps.example deploy/.env.vps
+# Edit deploy/.env.vps with your VPS_HOST, VPS_PORT, VPS_USER
+
+# 2. On the VPS (one-time provisioning)
+bash /opt/hermes-bot/deploy/provision-vps.sh
+
+# 3. From your local machine: build WebApp, sync, and restart
+./deploy/sync-vps.sh
+
+# 4. Enable automatic HTTPS + PWA Web Push on your domain
+./deploy/enable-https.sh agent.yourdomain.com
 ```
 
-### Troubleshooting
-
-#### Windows Defender or antivirus flags `uv.exe` as malware
-
-If your antivirus (Bitdefender, Windows Defender, etc.) quarantines `uv.exe` from the Hermes `bin` folder (`%LOCALAPPDATA%\hermes\bin\uv.exe`), this is a **false positive**. The file is Astral's `uv` — the Rust Python package manager Hermes bundles to manage its Python environment. ML-based antivirus engines commonly flag unsigned Rust binaries that download and install packages.
-
-**To verify your copy is authentic:**
-
-```powershell
-# Install GitHub CLI if needed
-winget install --id GitHub.cli
-
-# Login to GitHub
-gh auth login
-
-# Run verification
-$uv = "$env:LOCALAPPDATA\hermes\bin\uv.exe"
-$ver = (& $uv --version).Split(' ')[1]
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$zip = "$env:TEMP\uv.zip"
-Invoke-WebRequest "https://github.com/astral-sh/uv/releases/download/$ver/uv-x86_64-pc-windows-msvc.zip" -OutFile $zip -UseBasicParsing
-gh attestation verify $zip --repo astral-sh/uv
-Expand-Archive $zip "$env:TEMP\uv_x" -Force
-(Get-FileHash "$env:TEMP\uv_x\uv.exe").Hash -eq (Get-FileHash $uv).Hash
-```
-
-If attestation says "Verification succeeded" and the last line prints `True`, you're good.
-
-**To whitelist Hermes:**
-- **Windows Defender:** Run PowerShell as Admin → `Add-MpPreference -ExclusionPath "$env:LOCALAPPDATA\hermes\bin"`
-- **Bitdefender:** Add an exception in the Bitdefender console (Protection > Antivirus > Settings > Manage Exceptions)
-- Whitelist the **folder**, not the file hash — Hermes updates `uv` and the hash changes every version
-
-For more context, see the upstream Astral reports: [astral-sh/uv#13553](https://github.com/astral-sh/uv/issues/13553), [astral-sh/uv#15011](https://github.com/astral-sh/uv/issues/15011), [astral-sh/uv#10079](https://github.com/astral-sh/uv/issues/10079).
-
----
-
-## Getting Started
+### 3. Running Verification Tests
 
 ```bash
-hermes              # Interactive CLI — start a conversation
-hermes model        # Choose your LLM provider and model
-hermes tools        # Configure which tools are enabled
-hermes config set   # Set individual config values
-hermes config get   # Print individual config values
-hermes gateway      # Start the messaging gateway (Telegram, Discord, etc.)
-hermes setup        # Run the full setup wizard (configures everything at once)
-hermes update       # Update to the latest version
-hermes doctor       # Diagnose any issues
+# Personal assistant memory, routing, push, and build-queue suites
+./scripts/run_tests.sh \
+  personal_pack/assistant \
+  personal_pack/hub \
+  tests/agent/test_personal_preparation.py \
+  tests/tui_gateway/test_build_scheduler.py
 ```
 
-📖 **[Full documentation →](https://hermes-agent.nousresearch.com/docs/)**
+---
+
+## Known Boundaries & Trade-offs
+
+- **Deterministic recall vs. LLM extraction**: `focus.py`, `dreams.py`, `preferences.py`, and `adaptation.py` deliberately rely on explicit rules and lexical matching instead of extra LLM calls. This guarantees zero extra token spend, offline execution, and deterministic testing, at the cost of lower recall on implicit phrasing—favoring *no memory corruption* over aggressive capture.
+- **Single-owner, single-host assumption**: `/api/personal/*`, `HERMES_SHARED_BOT_DESKTOP`, and `coordination.sqlite3` assume all profiles under one Hermes home belong to one person. For multi-user or multi-host agent teams, omit `personal-data/assistant-v1` and run upstream Bot Mode directly.
+- **Vertical starter templates**: `course_index.py`, `teaching.py`, and `personal_pack/skills/pass-all-exam/` are concrete examples built around academic study workflows and Canvas LMS; they can be trimmed or replaced for other personal domains.
+
+For full design rationale and schema details, see [PERSONAL_ARCHITECTURE.md](PERSONAL_ARCHITECTURE.md).
 
 ---
 
-## Skip the API-key collection — Nous Portal
+## Upstream Attribution & License
 
-Hermes works with whatever provider you want — that's not changing. But if you'd rather not collect five separate API keys for the model, web search, image generation, TTS, and a cloud browser, **[Nous Portal](https://portal.nousresearch.com)** covers all of them under one subscription:
+This project is built on [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) and is distributed under the **MIT License** (see [LICENSE](LICENSE)).
 
-- **300+ models** — pick any of them with `/model <name>`
-- **Tool Gateway** — web search, image generation (FAL), text-to-speech (OpenAI), cloud browser (Browser Use), all routed through your sub. No extra accounts.
-
-One command from a fresh install:
-
-```bash
-hermes setup --portal
-```
-
-That logs you in via OAuth, sets Nous as your provider, and turns on the Tool Gateway. Check what's wired up any time with `hermes portal info`. Full details on the [Tool Gateway docs page](https://hermes-agent.nousresearch.com/docs/user-guide/features/tool-gateway).
-
-You can still bring your own keys per-tool whenever you want — the gateway is per-backend, not all-or-nothing.
-
----
-
-## CLI vs Messaging Quick Reference
-
-Hermes has two entry points: start the terminal UI with `hermes`, or run the gateway and talk to it from Telegram, Discord, Slack, WhatsApp, Signal, or Email. Once you're in a conversation, many slash commands are shared across both interfaces.
-
-| Action                         | CLI                                           | Messaging platforms                                                              |
-| ------------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------- |
-| Start chatting                 | `hermes`                                      | Run `hermes gateway setup` + `hermes gateway start`, then send the bot a message |
-| Start fresh conversation       | `/new` or `/reset`                            | `/new` or `/reset`                                                               |
-| Change model                   | `/model [provider:model]`                     | `/model [provider:model]`                                                        |
-| Set a personality              | `/personality [name]`                         | `/personality [name]`                                                            |
-| Retry or undo the last turn    | `/retry`, `/undo`                             | `/retry`, `/undo`                                                                |
-| Compress context / check usage | `/compress`, `/usage`, `/insights [--days N]` | `/compress`, `/usage`, `/insights [days]`                                        |
-| Browse skills                  | `/skills` or `/<skill-name>`                  | `/<skill-name>`                                                                  |
-| Interrupt current work         | `Ctrl+C` or send a new message                | `/stop` or send a new message                                                    |
-| Platform-specific status       | `/platforms`                                  | `/status`, `/sethome`                                                            |
-
-For the full command lists, see the [CLI guide](https://hermes-agent.nousresearch.com/docs/user-guide/cli) and the [Messaging Gateway guide](https://hermes-agent.nousresearch.com/docs/user-guide/messaging).
-
----
-
-## Documentation
-
-All documentation lives at **[hermes-agent.nousresearch.com/docs](https://hermes-agent.nousresearch.com/docs/)**:
-
-| Section                                                                                             | What's Covered                                             |
-| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [Quickstart](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart)                 | Install → setup → first conversation in 2 minutes          |
-| [CLI Usage](https://hermes-agent.nousresearch.com/docs/user-guide/cli)                              | Commands, keybindings, personalities, sessions             |
-| [Configuration](https://hermes-agent.nousresearch.com/docs/user-guide/configuration)                | Config file, providers, models, all options                |
-| [Messaging Gateway](https://hermes-agent.nousresearch.com/docs/user-guide/messaging)                | Telegram, Discord, Slack, WhatsApp, Signal, Home Assistant |
-| [Security](https://hermes-agent.nousresearch.com/docs/user-guide/security)                          | Command approval, DM pairing, container isolation          |
-| [Tools & Toolsets](https://hermes-agent.nousresearch.com/docs/user-guide/features/tools)            | 40+ tools, toolset system, terminal backends               |
-| [Skills System](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills)              | Procedural memory, Skills Hub, creating skills             |
-| [Memory](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory)                     | Persistent memory, user profiles, best practices           |
-| [MCP Integration](https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp)               | Connect any MCP server for extended capabilities           |
-| [Cron Scheduling](https://hermes-agent.nousresearch.com/docs/user-guide/features/cron)              | Scheduled tasks with platform delivery                     |
-| [Context Files](https://hermes-agent.nousresearch.com/docs/user-guide/features/context-files)       | Project context that shapes every conversation             |
-| [Architecture](https://hermes-agent.nousresearch.com/docs/developer-guide/architecture)             | Project structure, agent loop, key classes                 |
-| [Contributing](https://hermes-agent.nousresearch.com/docs/developer-guide/contributing)             | Development setup, PR process, code style                  |
-| [CLI Reference](https://hermes-agent.nousresearch.com/docs/reference/cli-commands)                  | All commands and flags                                     |
-| [Environment Variables](https://hermes-agent.nousresearch.com/docs/reference/environment-variables) | Complete env var reference                                 |
-
----
-
-## Migrating from OpenClaw or another agent
-
-If you're coming from OpenClaw, Claude Code, Codex CLI or Cursor, Hermes can import your settings, memories and skills (and, for OpenClaw, API keys when you ask for them).
-
-**During setup:** `hermes setup` asks whether to import from another agent, pre-selects the ones it finds (`~/.openclaw`, `~/.claude`, `~/.codex`, `~/.cursor`), installs the official `agent-importers` plugin and runs the import with a preview first.
-
-**Anytime after install:**
-
-```bash
-hermes plugins install agent-importers          # once per profile
-hermes import-agent openclaw                    # interactive migration (full preset)
-hermes import-agent openclaw --dry-run          # preview what would be migrated
-hermes import-agent openclaw --migrate-secrets  # also bring allowlisted API keys
-hermes import-agent claude-code                 # or codex / cursor
-```
-
-What gets imported from OpenClaw:
-
-- **SOUL.md** — persona file
-- **Memories** — MEMORY.md and USER.md entries
-- **Skills** — user-created skills → `~/.hermes/skills/openclaw-imports/`
-- **Command allowlist** — approval patterns
-- **Messaging settings** — platform configs, allowed users, working directory
-- **API keys** — allowlisted secrets (Telegram, OpenRouter, OpenAI, Anthropic, ElevenLabs), only with `--migrate-secrets`
-- **TTS assets** — workspace audio files
-- **Workspace instructions** — AGENTS.md (with `--workspace-target`)
-
-`hermes claw migrate` still works as the older spelling. See the [OpenClaw migration guide](https://hermes-agent.nousresearch.com/docs/guides/migrate-from-openclaw) and [Import from Other Agents](https://hermes-agent.nousresearch.com/docs/user-guide/import-from-other-agents).
-
----
-
-## Contributing
-
-We welcome contributions! See the [Contributing Guide](https://hermes-agent.nousresearch.com/docs/developer-guide/contributing) for development setup, code style, and PR process.
-
-Start with the [PM developer workflow](apps/docs/content/en/reference/package-management.md#developer-workflow)
-for activation, daily use, dependency changes, and leaving the environment.
-[Development Setup](CONTRIBUTING.md#development-setup) covers the separate test environment and verification commands.
-
----
-
-## Community
-
-- 💬 [Discord](https://discord.gg/NousResearch)
-- 📚 [Skills Hub](https://agentskills.io)
-- 🐛 [Issues](https://github.com/NousResearch/hermes-agent/issues)
-- 🔌 [computer-use-linux](https://github.com/avifenesh/computer-use-linux) — Linux desktop-control MCP server for Hermes and other MCP hosts, with AT-SPI accessibility trees, Wayland/X11 input, screenshots, and compositor window targeting.
-- 🔌 [HermesClaw](https://github.com/AaronWong1999/hermesclaw) — Community WeChat bridge: Run Hermes Agent and OpenClaw on the same WeChat account.
-
----
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-**Forks & third-party credentials:** Open-source forks and redistributions of Hermes Agent need their own Google Cloud OAuth client and must not reuse Nous Research's Client ID. A fork's own client will not get Connect with Gemini access unless Google approves it.
-
-Built by [Nous Research](https://nousresearch.com).
+Per upstream's **Third-Party Credentials and Fork Notice** in `LICENSE`: open-source forks and redistributions must configure their own third-party OAuth credentials and must not reuse Nous Research's registered Google Cloud OAuth Client ID.
