@@ -1,0 +1,19 @@
+[Unit]
+Description=Hermes private local memory review
+ConditionPathExists=/root/.hermes/personal-data/assistant-v1
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hermes-bot
+Environment=HERMES_HOME=/root/.hermes
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+Nice=10
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=full
+TimeoutStartSec=180
+ExecStart=/opt/hermes-bot/.venv/bin/python -m personal_pack.assistant.dreams --root /root/.hermes --apply
+ExecStart=/opt/hermes-bot/.venv/bin/python -m personal_pack.assistant.course_index --root /root/.hermes --apply
+ExecStart=/opt/hermes-bot/.venv/bin/python -m personal_pack.assistant.review /root/.hermes --apply

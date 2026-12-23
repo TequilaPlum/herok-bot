@@ -360,3 +360,19 @@ infografico/
 /pm/.lock.json.lock
 
 apps/desktop/.dist-build*
+
+# Local VPS deployment secrets & personal private data (never commit PII or credentials)
+deploy/.env*
+!deploy/.env.vps.example
+deploy/*.local.sh
+Task/
+.unipi/
+personal_pack/private/
+personal_pack/secrets/
+personal_pack/**/*.local.md
+personal_pack/**/*.personal.md
+personal_pack/**/*dossier*.md
+personal_pack/**/USER.md
+personal_pack/**/MEMORY.md
+personal_pack/**/canvas_state.json
+!personal_pack/hub/package-lock.json

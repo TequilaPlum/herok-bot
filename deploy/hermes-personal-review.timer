@@ -1,0 +1,10 @@
+[Unit]
+Description=Review local assistant changes without waking chat models
+
+[Timer]
+OnCalendar=*-*-* *:17:00
+RandomizedDelaySec=90
+Persistent=true
+
+[Install]
+WantedBy=timers.target

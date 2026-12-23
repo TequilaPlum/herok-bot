@@ -1,0 +1,24 @@
+[Unit]
+Description=Hermes personal inbox and encrypted Web Push
+After=network-online.target hermes-personal.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/hermes-bot
+Environment=HOME=/root
+Environment=HERMES_HOME=/root/.hermes
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/hermes-bot/.venv/bin/python -m personal_pack.hub.push
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/root/.hermes/personal-data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
