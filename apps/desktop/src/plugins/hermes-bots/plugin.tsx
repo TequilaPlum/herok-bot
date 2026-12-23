@@ -779,6 +779,19 @@ export default {
 
       $botsPaneVisible.set(Boolean($sidebarVisible.get()))
       $botChatFocused.set(sessionOwnsWorkspace())
+      // First-time landing in Personal Bot Mode: focus the Bots rail so the user
+      // lands directly on their colored-blob Bot roster instead of generic Sessions.
+      try {
+        const landedKey = 'hermes.personal.botsDefaulted.v1'
+        if (typeof window !== 'undefined' && !window.localStorage?.getItem(landedKey)) {
+          window.localStorage?.setItem(landedKey, '1')
+          setTimeout(() => {
+            host.revealPane?.(`${ID}:pane`)
+          }, 0)
+        }
+      } catch {
+        /* ignore storage restrictions */
+      }
       // A persisted layout can boot directly into Bot Mode. Reconcile now,
       // then once more after the layout mutation finishes.
       syncRoutinesPane()

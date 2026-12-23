@@ -64,11 +64,11 @@ export function resolveShowEarlierAction(hiddenCount: number, olderAvailable: bo
 }
 
 /**
- * Slack (px) within which a reader counts as "at the top edge". Wide enough
- * that a wheel notch landing a few pixels short of 0 still pages; well under
- * the RUN_START_SNAP-style thresholds so a mid-transcript reader never does.
+ * Slack (px) within which a reader counts as "at the top edge". Pre-loads the
+ * next older page roughly half a screen before hitting scrollTop 0 so upward
+ * scrolling stays continuous instead of slamming into a hard stop.
  */
-export const TOP_EDGE_PX = 48
+export const TOP_EDGE_PX = 360
 
 export interface ShouldAutoShowEarlierInput {
   action: 'dom' | 'window' | null
@@ -104,7 +104,7 @@ export function shouldAutoShowEarlier({
 }
 
 /** Slack (px) within which a historical reader counts as "at the bottom edge". */
-export const BOTTOM_EDGE_PX = 48
+export const BOTTOM_EDGE_PX = 320
 
 export interface ShouldAutoShowNewerInput {
   newerAvailable: boolean

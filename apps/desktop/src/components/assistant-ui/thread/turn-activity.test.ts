@@ -5,7 +5,11 @@
 // hoisted tool that renders nothing was in flight.
 import { describe, expect, it } from 'vitest'
 
-import { activitySignature, toolNarratesWait } from './turn-activity'
+import { en } from '@/i18n/en'
+import { zh } from '@/i18n/zh'
+
+import { simpleProgressCopy } from './simple-progress-copy'
+import { activeHiddenToolStage, activitySignature, resolveWaitStatus, toolNarratesWait } from './turn-activity'
 
 const text = (value: string) => ({ text: value, type: 'text' })
 
@@ -66,5 +70,39 @@ describe('toolNarratesWait', () => {
     // Tail-part-only detection missed this: a turn that starts prose while a
     // call is still running showed the row under the tool's own timer.
     expect(toolNarratesWait([call('terminal', false), text('meanwhile')])).toBe(true)
+  })
+
+  it('does not defer to hidden normal tools when display.tool_progress is off, but still defers to visible card tools', () => {
+    expect(toolNarratesWait([call('read_file', false)], false)).toBe(false)
+    expect(toolNarratesWait([call('terminal', false)], false)).toBe(false)
+    expect(toolNarratesWait([call('image_generate', false)], false)).toBe(true)
+    expect(toolNarratesWait([call('delegate_task', false)], false)).toBe(true)
+  })
+})
+
+describe('activeHiddenToolStage & Simple mode wait status', () => {
+  it('maps in-flight hidden tools to plain-language stages when tool activity is off', () => {
+    expect(activeHiddenToolStage([call('read_file', false)], true)).toBeNull()
+    expect(activeHiddenToolStage([call('read_file', false)], false)).toBe('checkingFiles')
+    expect(activeHiddenToolStage([call('web_search', false)], false)).toBe('searchingInfo')
+    expect(activeHiddenToolStage([call('terminal', false)], false)).toBe('working')
+    expect(activeHiddenToolStage([call('read_file', true)], false)).toBeNull()
+  })
+
+  it('uses natural non-coder phrasing in Simple mode without leaking model slugs or tool jargon', () => {
+    const zhSimple = simpleProgressCopy('zh')
+    const enSimple = simpleProgressCopy('en')
+
+    expect(
+      resolveWaitStatus({ copy: zh.assistant.thread, elapsed: 12, kind: 'ttft', modelName: 'Opus 4.6', simpleCopy: zhSimple })
+    ).toEqual({ label: '正在整理回复', prolonged: false })
+
+    expect(
+      resolveWaitStatus({ copy: zh.assistant.thread, elapsed: 5, kind: 'after-tool', modelName: 'Opus 4.6', simpleCopy: zhSimple })
+    ).toEqual({ label: '正在整理结果', prolonged: false })
+
+    expect(
+      resolveWaitStatus({ copy: en.assistant.thread, elapsed: 50, kind: 'ttft', modelName: 'Opus 4.6', simpleCopy: enSimple })
+    ).toEqual({ label: 'Still working, one moment', prolonged: true })
   })
 })

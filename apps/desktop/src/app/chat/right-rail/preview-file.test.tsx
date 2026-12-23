@@ -1,6 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setSessionOwnerResolver } from '@/api/client'
+import type { HermesApiRequest } from '@/global'
 import { setAlwaysExternalLinks } from '@/store/external-links'
 import { $previewTabs } from '@/store/preview'
 
@@ -14,6 +16,9 @@ import { MarkdownPreview } from './preview-file'
 describe('MarkdownPreview', () => {
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
+    setSessionOwnerResolver(null)
+    delete window.document.documentElement.dataset.hermesDesktopHost
   })
 
   it('renders block and inline math through KaTeX', () => {
@@ -43,6 +48,75 @@ describe('MarkdownPreview', () => {
     const img = container.querySelector('img')
     expect(img?.getAttribute('alt')).toBe('a chart')
     expect(img?.getAttribute('src')).toBe('https://example.com/chart.png')
+  })
+
+  it('loads only visible lecture images next to the note through its owning session', async () => {
+    window.document.documentElement.dataset.hermesDesktopHost = 'browser'
+    setSessionOwnerResolver(id => (id === 'lecture' ? { profile: 'tutor' } : null))
+    const dataUrl = 'data:image/png;base64,YQ=='
+    const api = vi.fn(async (_request: HermesApiRequest) => ({ dataUrl }))
+    vi.stubGlobal('hermesDesktop', { api })
+    const observed = new Map<Element, IntersectionObserverCallback>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private callback: IntersectionObserverCallback) {}
+        observe(node: Element) {
+          observed.set(node, this.callback)
+        }
+        unobserve(node: Element) {
+          observed.delete(node)
+        }
+        disconnect() {
+          observed.clear()
+        }
+      }
+    )
+
+    const { container } = render(
+      <MarkdownPreview
+        filePath="/courses/lecture02/notes.md"
+        scope={{ sessionId: 'lecture' }}
+        text={'![第 1 页](Lec/p001.png)\n\n![第 2 页](./Lec/p002.png)'}
+      />
+    )
+
+    expect(container.textContent).not.toContain('Image blocked')
+    expect(api).not.toHaveBeenCalled()
+    expect(observed.size).toBe(2)
+    const [target, notify] = [...observed][0]!
+    act(() => notify([{ isIntersecting: true, target } as IntersectionObserverEntry], {} as IntersectionObserver))
+    expect((await screen.findByAltText('第 1 页')).getAttribute('src')).toBe(dataUrl)
+    expect(api).toHaveBeenCalledOnce()
+    const request = api.mock.calls[0]![0]
+    expect(request.profile).toBe('tutor')
+    const url = new URL(request.path, 'https://example.org')
+    expect(url.pathname).toBe('/api/fs/read-data-url')
+    expect(url.searchParams.get('session_id')).toBe('lecture')
+    expect(url.searchParams.get('path')).toBe('/courses/lecture02/Lec/p001.png')
+  })
+
+  it('decodes a sibling image name without auto-reading parent paths or unrelated files', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    const readFileDataUrl = vi.fn(async () => 'data:image/png;base64,YQ==')
+    vi.stubGlobal('hermesDesktop', { readFileDataUrl })
+    render(
+      <MarkdownPreview
+        filePath="/notes/lesson.md"
+        text={[
+          '![slide](./配图/a%20b.png)',
+          '![outside](../private.png)',
+          '![encoded](%2e%2e%2Fprivate.png)',
+          '![host](//server/path.png)',
+          '![file](file:///tmp/a.png)',
+          '![other](data.txt)',
+          '![absolute](/tmp/a.png)',
+          '![scheme](javascript:alert.png)'
+        ].join('\n\n')}
+      />
+    )
+    await screen.findByAltText('slide')
+    expect(readFileDataUrl.mock.calls).toEqual([['/notes/配图/a b.png']])
   })
 
   it('opens an https link in the in-app browser instead of a blank window', async () => {

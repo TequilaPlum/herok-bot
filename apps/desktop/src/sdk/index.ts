@@ -46,6 +46,9 @@ import { deleteProfile, getLogs, getStatus, hermesApi, type HermesGateway } from
 import { servedByHermesCloud } from '@/lib/hermes-cloud-host'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { completeMcpOAuth as completeMcpOAuthForHost } from '@/lib/mcp-oauth-host'
+import { prefetchBotPage } from '@/api/bot-page'
+import { isBrowserHostedDesktop } from '@/lib/platform'
+import { refreshBrowsingBot } from '@/store/bot-browse'
 import { $focusedAgentOwner, $focusedAgentProfile, type FocusedAgentOwner } from '@/store/focused-agent'
 import {
   $gateway,
@@ -86,6 +89,7 @@ import {
   setSessionOwnerHint
 } from '@/store/session'
 import { $focusedStoredSessionId } from '@/store/session-focus'
+import { canOpenSessionOwner, sessionOwnerConflict } from '@/store/session-owner-open'
 import {
   $focusedRuntimeId,
   $focusedSessionState,
@@ -106,6 +110,7 @@ import { pluginDecisions, profiles, skills, toolsets } from './bridge'
 import { composerHost } from './composer'
 import { i18nHost } from './i18n'
 import { openPluginWorkspace } from './open-workspace'
+import { recoverStaleBotTile } from './recover-stale-bot-tile'
 import { planPluginOpenSession } from './plugin-open-session-plan'
 import { profileBackendHost } from './profile-backend'
 import { dropLeftoverProfilePrefs, warmProfile } from './profile-local'
@@ -200,6 +205,7 @@ export const BOT_CHAT_SESSION_HYDRATION_TIMEOUT_MS = 60_000
  *  not guaranteed to ever fire (see beginHydrationBackgroundSync), so the badge
  *  needs a bound of its own or it outlives the wake it describes. */
 export const HYDRATION_SYNC_BADGE_TIMEOUT_MS = 30_000
+
 let openSessionGeneration = 0
 /** Which generation's wake most recently set $gatewaySwapTarget. Clearing it
  *  keys off this, not off `generation === openSessionGeneration`, so a
@@ -495,6 +501,7 @@ async function awaitProfileActivation(
 }
 
 export const host = {
+  prefetchBotPage,
   state: {
     /** Runtime id of the active chat session (null on a fresh draft). */
     activeSessionId: readonlyAtom<null | string>($activeSessionId),
@@ -773,6 +780,13 @@ export const host = {
   openSession: async (storedSessionId: string, options: PluginOpenSessionOptions = {}): Promise<void> => {
     const generation = ++openSessionGeneration
 
+    // Browser Bot Chats browse in tiles even from the recent/context menu. Explicit
+    // main opens are newly created chats and retain the intro/creation protocol.
+    if (options.workspaceMode === 'bots' && options.tabTitle === 'Bot Chat' &&
+      options.intent === 'in-place' && !options.refreshInPlace && isBrowserHostedDesktop()) {
+      options = { ...options, intent: 'tab', awaitHydration: false }
+    }
+
     // A new wake owns the syncing affordance — a lingering badge from an
     // earlier paint-first wake must not survive into this one.
     $hydrationSyncProfile.set(null)
@@ -804,6 +818,17 @@ export const host = {
       (options.workspaceMode === 'bots' && profile && ambientConnectionId
         ? { connectionId: ambientConnectionId, mode: ambientMode, profile: targetProfile }
         : null)
+
+    if (
+      ownerRoute && options.workspaceMode === 'bots' && options.tabTitle === 'Bot Chat' &&
+      options.intent !== 'window' && !options.refreshInPlace && isBrowserHostedDesktop()
+    ) {
+      await recoverStaleBotTile(storedSessionId, ownerRoute, () => generation === openSessionGeneration)
+      if (generation !== openSessionGeneration) throw new Error('Session open was superseded by a newer selection.')
+      // Refuse before publishing the workspace or overwriting the existing owner's routing hint.
+      // openSession checks again after the asynchronous dial.
+      if (!canOpenSessionOwner(storedSessionId, ownerRoute)) throw sessionOwnerConflict(storedSessionId, ownerRoute ?? undefined)
+    }
 
     const expectHistory = options.expectHistory ?? false
 
@@ -956,7 +981,13 @@ export const host = {
           // screen resolves without re-opening anything; the next explicit
           // open owns that.
           if (options.refreshInPlace) {
-            const existingTile = $sessionTiles.get().some(tile => tile.storedSessionId === storedSessionId)
+            const existingTile = $sessionTiles.get().find(tile => tile.storedSessionId === storedSessionId)
+            if (existingTile?.workspaceOwnerKey && options.workspaceOwnerKey && existingTile.workspaceOwnerKey !== options.workspaceOwnerKey) {
+              break
+            }
+            if (refreshBrowsingBot(existingTile)) {
+              break
+            }
             const tileDelegate = existingTile ? sessionTileDelegate() : null
             // Main is refreshed only when it is actually showing this
             // session — the same surface discriminator the hydration probe
@@ -974,12 +1005,15 @@ export const host = {
           }
 
           if (options.workspaceMode === 'bots') {
-            openSession(storedSessionId, navigate, intent, {
+            const accepted = openSession(storedSessionId, navigate, intent, {
               ownerRoute: ownerRoute ?? undefined,
               workspaceMode: 'bots',
               workspaceOwnerKey: options.workspaceOwnerKey,
               ...(options.tabTitle ? { workspaceTabTitle: options.tabTitle } : {})
             })
+            if (accepted === false) {
+              throw sessionOwnerConflict(storedSessionId, ownerRoute ?? undefined)
+            }
           } else {
             openSession(storedSessionId, navigate, intent)
           }

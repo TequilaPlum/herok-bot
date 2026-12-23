@@ -5118,6 +5118,7 @@ export const en: Translations = {
     audioReadFailed: 'Could not read recorded audio',
     sessionOpenFailed: "Couldn't open this session",
     sessionUnavailable: 'Session unavailable',
+    chatOverview: 'Overview',
     sessionOwnerConflictTitle: "Couldn't open this chat",
     sessionOwnerConflictBody:
       'Another chat with the same ID is already open. Close it first, or open this chat in a new window.',

@@ -11,6 +11,7 @@ import { group, split } from '@/components/pane-shell/tree/model'
 import { TreeGroup } from '@/components/pane-shell/tree/renderer/tree-group'
 import { provideZoneHeader } from '@/components/pane-shell/tree/renderer/zone-header-provider'
 import { $hiddenTreePanes, $layoutTree, $narrowViewport } from '@/components/pane-shell/tree/store'
+import { $pluginRecords } from '@/contrib/plugins-store'
 import { registry } from '@/contrib/registry'
 import type { HermesConnection } from '@/global'
 import { en } from '@/i18n/en'
@@ -48,7 +49,13 @@ const panes = () => {
       data: { placement: 'main', newTab: () => {} },
       render: () => null
     }),
-    registry.register({ area: 'panes', id: 'test-tool', title: 'Tool', data: { placement: 'main' }, render: () => null })
+    registry.register({
+      area: 'panes',
+      id: 'test-tool',
+      title: 'Tool',
+      data: { placement: 'main' },
+      render: () => null
+    })
   ]
 
   return () => act(() => disposers.forEach(dispose => dispose()))
@@ -78,6 +85,36 @@ function renderZone(node = group(['workspace'], { id: 'main' })) {
 }
 
 const header = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-panel-header]')
+
+it.each(['simple', 'advanced'] as const)(
+  'browser Bot Mode: one title instead of the second switcher in %s mode',
+  mode => {
+    const dispose = panes()
+    const records = $pluginRecords.get()
+    document.documentElement.dataset.hermesDesktopHost = 'browser'
+    $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', status: 'loaded', name: 'Bots' } })
+    $shellChoice.set(true)
+    setInterfaceMode(mode)
+    const remove = registry.register({
+      area: 'panes',
+      id: 'session-tile:other',
+      title: 'Other bot',
+      render: () => null
+    })
+    try {
+      const { container } = renderZone(group(['workspace', 'session-tile:other'], { id: 'main', active: 'workspace' }))
+      expect(screen.getByRole('heading').textContent).toBe('My chat')
+      expect(screen.queryByRole('tablist')).toBeNull()
+      expect(header(container)?.querySelectorAll('button')).toHaveLength(2)
+      expect(screen.getByRole('button', { name: 'Chat details' })).toBeTruthy()
+    } finally {
+      cleanup()
+      remove()
+      $pluginRecords.set(records)
+      dispose()
+    }
+  }
+)
 
 it('Engineer mode: the chat bar is a 48px in-flow row with the chat tab strip, no "+" button, and top-right controls', () => {
   const dispose = panes()

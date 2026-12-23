@@ -29,6 +29,7 @@ import { useI18n } from '@/i18n'
 import { openExternalLink } from '@/lib/external-link'
 import { Plus } from '@/lib/icons'
 import { localPreviewTarget } from '@/lib/local-preview'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import type { PixelIconName } from '@/lib/pixel-icon-registry'
 import { useStoreSelector, useStoresSelector } from '@/lib/use-session-slice'
 import { artifactPreviewTarget, type ArtifactRecord } from '@/store/artifacts'
@@ -83,7 +84,7 @@ interface NeedsItem {
 }
 
 /** The review card that belongs to the active chat, when the chat has one. */
-const approvalLabel = (request: { command?: string; description?: string; risk?: string; target?: unknown }): string => {
+const approvalLabel = (request: { command?: string; description?: string; risk?: string; target?: unknown }, zh: boolean): string => {
   const target = request.target
 
   if (target && typeof target === 'object') {
@@ -96,10 +97,11 @@ const approvalLabel = (request: { command?: string; description?: string; risk?:
     }
   }
 
-  return request.description?.trim() || request.command?.trim() || request.risk?.trim() || 'Approval needed'
+  return request.description?.trim() || request.command?.trim() || request.risk?.trim() || (zh ? '等待审批' : 'Approval needed')
 }
 
 function useNeedsItems(runtimeId: null | string, focusedId: null | string): NeedsItem[] {
+  const zh = useI18n().locale.startsWith('zh')
   const approvals = useStore($approvalRequests)
   const clarify = useStore($clarifyRequests)
   const sudo = useStore($sudoRequests)
@@ -123,13 +125,13 @@ function useNeedsItems(runtimeId: null | string, focusedId: null | string): Need
       const approval = approvals[key]
 
       if (approval) {
-        add(`approval:${approval.requestId ?? key}`, approvalLabel(approval))
+        add(`approval:${approval.requestId ?? key}`, approvalLabel(approval, zh))
       }
 
       const question = clarify[key]
 
       if (question) {
-        add(`clarify:${question.requestId}`, question.questions[0]?.question || 'A question needs your answer')
+        add(`clarify:${question.requestId}`, question.questions[0]?.question || (zh ? '有待回答的问题' : 'A question needs your answer'))
       }
 
       const password = sudo[key]
@@ -137,7 +139,7 @@ function useNeedsItems(runtimeId: null | string, focusedId: null | string): Need
       if (password) {
         add(
           `sudo:${password.requestId}`,
-          password.description?.trim() || password.command?.trim() || 'Administrator password'
+          password.description?.trim() || password.command?.trim() || (zh ? '管理员密码' : 'Administrator password')
         )
       }
 
@@ -149,7 +151,7 @@ function useNeedsItems(runtimeId: null | string, focusedId: null | string): Need
     }
 
     return items
-  }, [approvals, clarify, focusedId, runtimeId, secret, sudo])
+  }, [approvals, clarify, focusedId, runtimeId, secret, sudo, zh])
 }
 
 function reachesAgent(roster: DesktopAgentRoster | null, connectionId: null | string | undefined): boolean {
@@ -388,7 +390,7 @@ function OverviewRoutinesSection({
     <section className="portal-overview-section" data-section="routines">
       <h3 className="portal-overview-section-label portal-overview-routines-label">
         <button className="portal-overview-heading-link" onClick={onOpenPage} type="button">
-          Routines
+          {t.cron.title}
           <span aria-hidden className="portal-overview-chevron">
             ›
           </span>
@@ -454,7 +456,20 @@ function OverviewRoutinesSection({
   )
 }
 
+const chineseStatus: typeof OVERVIEW_STATUS_LABELS = {
+  background: '后台运行中',
+  'needs-you': '待你处理',
+  offline: '离线',
+  ready: '就绪',
+  'still-working': '仍在处理',
+  thinking: '思考中',
+  working: '处理中'
+}
+
 function OverviewPaneContent() {
+  const { locale, t } = useI18n()
+  const zh = locale.startsWith('zh')
+  const web = isBrowserHostedDesktop()
   const advancedChrome = useStore($showsAdvancedChrome)
   const copy = useChatItemsCopy()
   const navigate = useNavigate()
@@ -516,7 +531,7 @@ function OverviewPaneContent() {
       icon: 'globe' as PixelIconName,
       key: `item:${item.id}`,
       kind: 'links' as const,
-      meta: itemType(item),
+      meta: zh ? '链接' : itemType(item),
       onOpen: () => openExternalLink(item.href),
       title: item.label
     }))
@@ -533,7 +548,8 @@ function OverviewPaneContent() {
 
   return (
     <section
-      aria-label="Overview"
+      aria-label={t.desktop.chatOverview}
+      data-web-chat={web || undefined}
       className="portal-overview"
       // Simple mode draws no zone header above the overview-only side panel, so the pane gets a
       // thin drag band at its top edge; Advanced already has the strip's drag band above it.
@@ -546,28 +562,28 @@ function OverviewPaneContent() {
               className="portal-overview-orb-tile"
               connectionId={orbConnectionId}
               profile={profile}
-              size={88}
+              size={web ? 44 : 88}
             />
           </span>
           <h2 className="portal-overview-name">{name}</h2>
           <p aria-live="polite" className="portal-overview-status">
             <span aria-hidden className="portal-overview-status-dot" data-status={status} />
             <span className="portal-overview-status-word" data-status={status}>
-              {OVERVIEW_STATUS_LABELS[status]}
+              {(zh ? chineseStatus : OVERVIEW_STATUS_LABELS)[status]}
             </span>
           </p>
         </header>
 
         {needs.length > 0 && (
           <section className="portal-overview-section" data-section="needs">
-            <h3 className="portal-overview-section-label">Needs you</h3>
+            <h3 className="portal-overview-section-label">{zh ? '待你处理' : 'Needs you'}</h3>
             <div className="portal-overview-needs">
               {needs.map(item => (
                 <div className="portal-overview-need" key={item.key}>
                   <PixelIcon className="portal-overview-need-icon" name="warning-diamond" />
                   <span className="portal-overview-need-label">{item.label}</span>
                   <button className="portal-overview-review" onClick={focusReviewTarget} type="button">
-                    Review
+                    {zh ? '查看' : 'Review'}
                   </button>
                 </div>
               ))}
@@ -621,7 +637,7 @@ function OverviewPaneContent() {
           )}
           <div className="portal-overview-card">
             {visibleItems.length === 0 ? (
-              <p className="portal-overview-empty">Files from this chat show up here</p>
+              <p className="portal-overview-empty">{zh ? '聊天中的文件会显示在这里' : 'Files from this chat show up here'}</p>
             ) : (
               visibleItems.map(row => (
                 <button className="portal-overview-row" key={row.key} onClick={row.onOpen} type="button">

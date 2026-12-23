@@ -17,6 +17,7 @@ import { contextBudgetLabel, contextPickBase } from '@/lib/context-variant'
 import { ChevronDown } from '@/lib/icons'
 import { formatModelPillLabel, providerDisplayName } from '@/lib/model-status-label'
 import { cn } from '@/lib/utils'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $currentModelSource, setModelPickerOpen } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
 
@@ -58,6 +59,7 @@ export function ModelPill({
 }) {
   const copy = useI18n().t.shell.statusbar
   const portal = usePortalShell()
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
   // Two return branches below, one handle: only ever one of them mounts.
   const tourMarker = useTourMarker('model-pill')
   const view = useSessionView()
@@ -149,10 +151,11 @@ export function ModelPill({
   // the text changes, and a provider that declines leaves the core label.
   const pillLabel = useComposerModelPillLabel({ compact, model: currentModel, reasoningEffort: reasoningEffort || '' })
 
-  // Portal keeps one caret per lane: beside the Effort pill the model caret is hidden by CSS
-  // (`data-caret-hidden`), never dropped from the DOM, so a narrow lane that folds Effort into
-  // `…` can show it again.
-  const hideCaret = portal && !compact && Boolean(model.reasoningMenuContent) && model.supportsReasoning !== false
+  // Portal keeps one caret per lane: beside the Effort pill (Advanced mode) the model caret is
+  // hidden by CSS (`data-caret-hidden`), never dropped from the DOM, so a narrow lane that folds
+  // Effort into `…` — or Simple mode, which moves Effort into `…` — shows it again.
+  const hideCaret =
+    portal && showsAdvancedChrome && !compact && Boolean(model.reasoningMenuContent) && model.supportsReasoning !== false
   const label = (
     <ModelPillLabel
       compact={compact}

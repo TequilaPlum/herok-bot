@@ -672,6 +672,14 @@ describe('profile-aware plugin session opens', () => {
     expect(openSessionCore).toHaveBeenCalledWith('remote-chat', expect.any(Function), 'in-place')
   })
 
+  it('rejects a refused Bot tab so the roster cannot clear unread or dismiss the phone list', async () => {
+    vi.mocked(openSessionCore).mockReturnValueOnce(false)
+    await expect(host.openSession('blocked', {
+      route: { connectionId: 'source-a', mode: 'remote', profile: 'ops', targetProfile: 'ops' },
+      workspaceMode: 'bots', workspaceOwnerKey: 'bot:source-a::ops', intent: 'tab'
+    })).rejects.toMatchObject({ name: 'SessionOwnerConflictError' })
+  })
+
   it('threads an exact Bot workspace owner into the core session open', async () => {
     const route = {
       connectionId: 'source-a',

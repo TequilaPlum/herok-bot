@@ -244,4 +244,22 @@ describe('tool feed visibility policy', () => {
     expect(await screen.findByText('done')).toBeTruthy()
     expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(0)
   })
+
+  it('hides internal file-edit diff cards (patch) when display.tool_progress is off', async () => {
+    setShowReasoningFromConfig(false)
+    setShowToolActivityFromConfig('off')
+
+    const { container } = render(
+      completionHarness({
+        name: 'patch',
+        tool_id: 'patch-ok-1',
+        args: { path: '/root/.hermes/profiles/study-assistant/state.json' },
+        result: { diff: '--- a/state.json\n+++ b/state.json\n@@ -1 +1 @@\n-old\n+new\n', success: true }
+      })
+    )
+
+    expect(await screen.findByText('done')).toBeTruthy()
+    expect(container.querySelectorAll('[data-tool-row]')).toHaveLength(0)
+    expect(screen.queryByText(/state\.json/)).toBeNull()
+  })
 })

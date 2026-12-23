@@ -56,6 +56,7 @@ import { SquareAlertIcon } from '@/components/ui/square-alert'
 import { useI18n } from '@/i18n'
 import type { Translations } from '@/i18n/types'
 import { branchableAt } from '@/lib/chat-messages'
+import { mediaTagValues } from '@/lib/chat-messages/parts'
 import {
   ERROR_SETUP_GUIDE_URLS,
   type ErrorActionId,
@@ -85,7 +86,7 @@ import {
   VolumeXIcon,
   XIcon
 } from '@/lib/icons'
-import { extractPreviewTargets } from '@/lib/preview-targets'
+import { extractPreviewTargets, previewArtifactKey } from '@/lib/preview-targets'
 import { markAssistantIdSpoken } from '@/lib/spoken-reply'
 import { $touchPointer } from '@/lib/touch-interaction'
 import { useEnterAnimation } from '@/lib/use-enter-animation'
@@ -502,6 +503,7 @@ const AssistantStatusSlot: FC = () => {
  * of its own, so unlike StreamingMarker this needs no placement care.
  */
 const AssistantPreviewEmbeds: FC = () => {
+  const cwd = useStore(useSessionView().$cwd)
   const completedText = useAuiState(s =>
     s.message.status?.type === 'running' ? '' : messageContentText(s.message.content)
   )
@@ -511,8 +513,18 @@ const AssistantPreviewEmbeds: FC = () => {
       return []
     }
 
-    return pickPrimaryPreviewTarget(extractPreviewTargets(completedText))
-  }, [completedText])
+    // Inline MEDIA: directives already render a PreviewAttachment card inside MarkdownText;
+    // skip any duplicate trailing embed pointing at the exact same file.
+    const mediaKeys = new Set(
+      mediaTagValues(completedText).map(raw => previewArtifactKey(raw.replace(/^['"]|['"]$/g, ''), cwd || ''))
+    )
+
+    const deduped = extractPreviewTargets(completedText).filter(
+      target => !mediaKeys.has(previewArtifactKey(target, cwd || ''))
+    )
+
+    return pickPrimaryPreviewTarget(deduped)
+  }, [completedText, cwd])
 
   if (previewTargets.length === 0) {
     return null

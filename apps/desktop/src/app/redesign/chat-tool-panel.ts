@@ -3,6 +3,7 @@ import { atom, computed, type WritableAtom } from 'nanostores'
 import { allPaneIds, type LayoutNode } from '@/components/pane-shell/tree/model'
 import { $hiddenTreePanes, $layoutTree, $narrowViewport } from '@/components/pane-shell/tree/store'
 import { $routeCollapsedPanes, setPaneRouteCollapsed } from '@/components/pane-shell/tree/store-route-collapse'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import { persistentAtom } from '@/lib/persisted'
 import { $fileBrowserOpen } from '@/store/layout'
 import { $overviewOpen } from '@/store/overview-pane'
@@ -25,7 +26,7 @@ import { evacuateToolsFromSessions, isTool, moveHiddenPanel } from './developer-
  *   each, written by the rail, the keybinds, the agent) stay the authority for what is on screen now;
  *   this module records them for the focused chat and puts them back when focus returns to it.
  * - A chat with no entry yet (never visited here, or a new chat) starts with the layout last on
- *   screen, not closed (HADESK-447): a chat the user closed everything in keeps an empty entry.
+ *   screen on native Desktop (HADESK-447). The wide web messenger starts it closed.
  *   Browser tabs need no entry: each is already owned by its session (store/preview-ownership.ts).
  */
 
@@ -196,6 +197,10 @@ export function bindChatToolPanels(): () => void {
     }
   }
 
+  // The web messenger is a list of independent chats. A file or Overview
+  // opened for one contact should not use up the next contact's reading width.
+  const webChat = () => isBrowserHostedDesktop() && !$narrowViewport.get()
+
   const follow = () => {
     const chat = $focusedStoredSessionId.get()
 
@@ -213,7 +218,9 @@ export function bindChatToolPanels(): () => void {
       shown = chat
       draftTools = null
 
-      if (chat === null) {
+      if (webChat() && visibleChatPaneCount() <= 1) {
+        apply(chat === null ? [] : ($chatToolPanels.get()[chat] ?? []))
+      } else if (chat === null) {
         lastTools = openTools()
       } else {
         record()
@@ -242,7 +249,7 @@ export function bindChatToolPanels(): () => void {
     }
 
     const saved = chat === null ? draftTools : $chatToolPanels.get()[chat]
-    const tools = saved ?? lastTools
+    const tools = saved ?? (webChat() ? [] : lastTools)
     apply(tools)
 
     // A chat that borrowed the last layout keeps it from here on, whatever is shown elsewhere next. A

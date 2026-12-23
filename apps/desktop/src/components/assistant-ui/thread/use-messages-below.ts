@@ -188,10 +188,18 @@ export function useMessagesBelow({
 
     let frame = 0
     let retried = false
+    let scrollDriven = false
+    let scrollThrottleTimer = 0
+    let lastScrollMeasureAt = 0
+    const SCROLL_THROTTLE_MS = 120
     const reader = createMessagesBelowReader(viewport, content)
 
     const measure = () => {
       frame = 0
+      if (scrollDriven) {
+        scrollDriven = false
+        lastScrollMeasureAt = performance.now()
+      }
       const { count, settled } = reader.read()
 
       // One extra frame lets the skipped turn gain boxes; then publish what is
@@ -213,8 +221,36 @@ export function useMessagesBelow({
       }
     }
 
+    const scheduleOnScroll = () => {
+      if (frame) {
+        return
+      }
+
+      const elapsed = lastScrollMeasureAt === 0 ? SCROLL_THROTTLE_MS : performance.now() - lastScrollMeasureAt
+
+      if (elapsed >= SCROLL_THROTTLE_MS) {
+        if (scrollThrottleTimer) {
+          window.clearTimeout(scrollThrottleTimer)
+          scrollThrottleTimer = 0
+        }
+
+        scrollDriven = true
+        schedule()
+
+        return
+      }
+
+      if (!scrollThrottleTimer) {
+        scrollThrottleTimer = window.setTimeout(() => {
+          scrollThrottleTimer = 0
+          scrollDriven = true
+          schedule()
+        }, SCROLL_THROTTLE_MS - elapsed)
+      }
+    }
+
     schedule()
-    viewport.addEventListener('scroll', schedule, { passive: true })
+    viewport.addEventListener('scroll', scheduleOnScroll, { passive: true })
     const resize = new ResizeObserver(schedule)
     resize.observe(viewport)
     resize.observe(content)
@@ -235,7 +271,8 @@ export function useMessagesBelow({
 
     return () => {
       cancelAnimationFrame(frame)
-      viewport.removeEventListener('scroll', schedule)
+      window.clearTimeout(scrollThrottleTimer)
+      viewport.removeEventListener('scroll', scheduleOnScroll)
       resize.disconnect()
       mutations.disconnect()
     }

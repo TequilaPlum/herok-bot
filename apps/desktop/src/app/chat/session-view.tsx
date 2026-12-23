@@ -44,6 +44,8 @@ import { lastVisibleMessageIsUser } from './thread-loading'
  */
 export interface SessionView {
   kind: 'primary' | 'tile'
+  /** A stored Bot Chat can page and compose before its first live attach. */
+  prependStoredPage?: (messages: ChatMessage[]) => void
   $runtimeId: ReadableAtom<string | null>
   $storedId: ReadableAtom<string | null>
   /** The stored id of the chat whose messages this surface is painting, null while it has none yet.

@@ -2,13 +2,14 @@
 
 import { type ComponentType, lazy, type LazyExoticComponent, type ReactNode, Suspense } from 'react'
 
+import { DiagramStatus } from './diagram-status'
 import { RichBoundary } from './rich-boundary'
 import type { RichFenceProps } from './types'
 
 // Root renderer for fenced code blocks: a language → lazy-renderer table. Each
 // renderer is split and loaded only when a block of that language appears. The
-// Mermaid renderer defers its heavier runtime import until after its source
-// fallback has had a chance to paint.
+// Mermaid renderer defers its heavier runtime import until after its loading
+// indicator has had a chance to paint.
 const LAZY_FENCE: Record<string, LazyExoticComponent<ComponentType<RichFenceProps>>> = {
   listing: lazy(() => import('./listing-embed')),
   mermaid: lazy(() => import('./mermaid-embed')),
@@ -31,9 +32,15 @@ export function RichCodeBlock({ code, fallback, language, streaming }: RichCodeB
     return <>{fallback}</>
   }
 
+  const diagram = Renderer === LAZY_FENCE.mermaid
+
   return (
-    <RichBoundary fallback={fallback} resetKey={code} streaming={streaming}>
-      <Suspense fallback={fallback}>
+    <RichBoundary
+      fallback={diagram ? <DiagramStatus failedCode={code} /> : fallback}
+      resetKey={code}
+      streaming={streaming}
+    >
+      <Suspense fallback={diagram ? <DiagramStatus /> : fallback}>
         <Renderer code={code} streaming={streaming} />
       </Suspense>
     </RichBoundary>

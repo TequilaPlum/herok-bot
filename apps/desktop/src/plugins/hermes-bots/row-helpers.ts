@@ -10,6 +10,7 @@
 import { atom, host, useValue } from '@hermes/plugin-sdk'
 
 import { botActivitySession, botHandle, botRosterKey, isActiveRosterBot } from './data'
+import { stripPreviewMarkdown } from './labels'
 import type { RosterActivityFilter, RosterRow } from './types'
 
 // ── human-readable row helpers ───────────────────────────────────────────────
@@ -62,11 +63,20 @@ export function previewKind(
   }
 }
 
+/** Only preview the conversation a click opens, never a side chat or cron execution. */
+export function botChatPreview(bot: RosterRow, roster: readonly RosterRow[], mathPlaceholder?: string) {
+  const raw = bot.canonical_session?.preview?.trim() || ''
+  const { fromBot } = previewKind(raw, roster, bot.connectionId)
+  const body = stripPreviewMarkdown(raw.replace(A2A_PREFIX_RE, ''), mathPlaceholder)
+
+  return fromBot ? `@${fromBot}: ${body || '…'}` : body
+}
+
 /** Roster liveness window: a bot whose last message landed within this many
  *  seconds is treated as "active now" (pulsing dot in its row). */
 export const ACTIVE_WINDOW_S = 90
 const RECENT_ACTIVITY_WINDOW_S = 7 * 24 * 60 * 60
-export const BOT_ROSTER_SEARCH_THRESHOLD = 8
+export const BOT_ROSTER_SEARCH_THRESHOLD = 5
 
 /** The stored session id this bot's canonical Bot Chat answers to — the
  *  compression-lineage tip the live-state atoms are keyed by, falling back to

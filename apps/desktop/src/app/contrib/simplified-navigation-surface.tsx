@@ -10,6 +10,7 @@ import { $signInFailed } from '@/store/visitor-access'
 import { isAuxiliaryWindow } from '@/store/windows'
 
 import { SimplifiedGlobalNav } from '../chat/sidebar/simplified-global-nav'
+import { BotPhoneController } from '../redesign/bot-phone-navigation'
 import { $widthClass } from '../redesign/breakpoints'
 import { setChatToolsOffRoute } from '../redesign/chat-tool-panel'
 import { appViewForPath, isOverlayView } from '../routes'
@@ -77,6 +78,7 @@ function NavigationWithChatSidebar(props: Props) {
     <div className="flex shrink-0" style={{ '--titlebar-height': `${titlebarHeight}px` } as CSSProperties}>
       <SimplifiedGlobalNav {...props} />
       <ShellSheetController />
+      <BotPhoneController />
     </div>
   )
 }

@@ -224,6 +224,10 @@ const resolveActive = (feature: ComposerFeature): ComposerTarget => {
 const resolve = (target: ComposerTarget | 'active', feature: ComposerFeature) =>
   target === 'active' ? resolveActive(feature) : target
 
+export function getActiveComposerTarget(): ComposerTarget {
+  return resolveActive('insert')
+}
+
 const dispatch = <T>(name: string, detail: T) => {
   if (typeof window === 'undefined') {
     return

@@ -3,10 +3,13 @@ import { useStore } from '@nanostores/react'
 import { type FC, type ReactNode, useEffect, useMemo, useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
+import { useSimpleProgressCopy } from '@/components/assistant-ui/thread/simple-progress-copy'
 import {
+  activeHiddenToolStage,
   activitySignature,
   lastPartIsSettledTool,
   resolveWaitStatus,
+  simpleToolStage,
   toolNarratesWait,
   TURN_QUIET_S,
   type WaitPhaseKind
@@ -25,12 +28,14 @@ import { displayModelName } from '@/lib/model-status-label'
 import { cn } from '@/lib/utils'
 import { sessionBackgroundResume } from '@/store/background-delegation'
 import { sessionCompacting } from '@/store/compaction'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $localModelsEnabled } from '@/store/local-models-flag'
 import { sessionAwaitingInput } from '@/store/prompts'
 import { parseModelLoadWait, sessionProviderWait } from '@/store/provider-wait'
 import { $showReasoning } from '@/store/reasoning-disclosure'
 import { $currentModel, $currentProvider } from '@/store/session'
 import { usePortalShell } from '@/store/shell-variant'
+import { $showToolActivity } from '@/store/tool-activity'
 import { type DraftingTool, sessionDraftingTool } from '@/store/tool-drafting'
 import type { LocalModelLoadProgress } from '@/types/hermes'
 
@@ -230,6 +235,9 @@ const DRAFTING_REVEAL_MS = 200
  */
 function useStatusHint(compacting: boolean, drafting: DraftingTool | null, providerWait: string): string {
   const [revealed, setRevealed] = useState(false)
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const showToolActivity = useStore($showToolActivity)
+  const simpleCopy = useSimpleProgressCopy()
   const name = drafting?.name ?? ''
 
   useEffect(() => {
@@ -245,14 +253,18 @@ function useStatusHint(compacting: boolean, drafting: DraftingTool | null, provi
   }, [name])
 
   if (compacting) {
-    return COMPACTION_LABEL
+    return !showsAdvancedChrome || !showToolActivity ? simpleCopy.preparing : COMPACTION_LABEL
   }
 
   if (providerWait) {
     return providerWait
   }
 
-  return revealed && name ? toolPresentVerb(name) : ''
+  if (!revealed || !name) {
+    return ''
+  }
+
+  return !showsAdvancedChrome || !showToolActivity ? simpleCopy[simpleToolStage(name)] : toolPresentVerb(name)
 }
 
 export const CenteredThreadSpinner: FC = () => {
@@ -279,6 +291,8 @@ export const CenteredThreadSpinner: FC = () => {
 export const ResponseLoadingIndicator: FC<{ thinking?: boolean }> = ({ thinking = false }) => {
   const { t } = useI18n()
   const portal = usePortalShell()
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const simpleCopy = useSimpleProgressCopy()
   const modelName = useSessionModelName()
   const { compacting, drafting, providerWait, turnStartedAt } = useThreadSessionStatus()
   const elapsed = useElapsedSeconds(true, undefined, turnStartedAt)
@@ -303,7 +317,8 @@ export const ResponseLoadingIndicator: FC<{ thinking?: boolean }> = ({ thinking 
     copy: t.assistant.thread,
     elapsed: thinking ? thinkingElapsed : elapsed,
     kind: thinking ? 'hidden-thinking' : 'ttft',
-    modelName
+    modelName,
+    simpleCopy: showsAdvancedChrome ? null : simpleCopy
   })
 
   return (
@@ -385,11 +400,14 @@ interface TurnActivityRowProps {
 const TurnActivityRow: FC<TurnActivityRowProps> = ({ active, elapsed, hint, localLoad, modelName, waitKind }) => {
   const { t } = useI18n()
   const portal = usePortalShell()
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const simpleCopy = useSimpleProgressCopy()
   const waitStatus = resolveWaitStatus({
     copy: t.assistant.thread,
     elapsed,
     kind: waitKind,
-    modelName
+    modelName,
+    simpleCopy: showsAdvancedChrome ? null : simpleCopy
   })
 
   return (
@@ -439,24 +457,29 @@ const TurnActivityRow: FC<TurnActivityRowProps> = ({ active, elapsed, hint, loca
 // so that per-token updates re-render only this leaf, not the whole
 // AssistantMessage subtree.
 export const TurnActivityIndicator: FC<{ thinking?: boolean }> = ({ thinking = false }) => {
-  // Same rule the reasoning disclosure renders by (message-parts.tsx).
+  // Same rule the reasoning disclosure and tool feed render by (message-parts.tsx).
   const showReasoning = useStore($showReasoning)
+  const showToolActivity = useStore($showToolActivity)
+  const simpleCopy = useSimpleProgressCopy()
   const modelName = useSessionModelName()
-  const activity = useAuiState(s => activitySignature(s.message.content, showReasoning))
+  const activity = useAuiState(s => activitySignature(s.message.content, showReasoning, showToolActivity))
   const afterTool = useAuiState(s => lastPartIsSettledTool(s.message.content))
+  const hiddenStage = useAuiState(s => activeHiddenToolStage(s.message.content, showToolActivity))
   // Timestamp of the last visible progress, held from the moment the quiet
   // spell qualifies. Holding the timestamp (not a boolean) is what lets the
   // timer read "quiet for 12s" rather than the age of this component, which is
   // the whole turn so far.
   const [quietSince, setQuietSince] = useState<number | undefined>(undefined)
   const { awaitingInput, busy, compacting, drafting, providerWait, turnStartedAt } = useThreadSessionStatus()
-  const hint = useStatusHint(compacting, drafting, providerWait)
+  const baseHint = useStatusHint(compacting, drafting, providerWait)
+  const hint = baseHint || (hiddenStage ? simpleCopy[hiddenStage] : '')
 
   // A tool run at the tail already narrates the wait — its summary counts the
   // calls, its ticker names the current one, and it carries its own timer. A
   // second spinner under that adds a line and says nothing new. Silent tools
-  // (`todo`, reactions) render nothing, so they narrate nothing.
-  const toolNarrating = useAuiState(s => toolNarratesWait(s.message.content))
+  // (`todo`, reactions) and normal tools hidden by display.tool_progress: off
+  // render nothing, so they narrate nothing.
+  const toolNarrating = useAuiState(s => toolNarratesWait(s.message.content, showToolActivity))
 
   // Streaming can lead busy by one view flush on the first turn of a fresh
   // chat. Honor that lead only while this session still has an armed turn

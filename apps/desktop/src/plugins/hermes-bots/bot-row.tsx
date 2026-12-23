@@ -69,13 +69,11 @@ import { openRosterBot } from './roster-actions'
 import { botRosterMeta, botWorkspaceOwnerKey, setBotsWorkspaceOwner } from './routing'
 import { rowAge } from './row-age'
 import {
-  A2A_PREFIX_RE,
   botCanonicalSessionId,
+  botChatPreview,
   botRowOwnsWorkspace,
   botWorkingMood,
-  previewKind,
-  useTurnBusy,
-  workerActiveAt
+  useTurnBusy
 } from './row-helpers'
 import { openBotScreen, toggleBotScreenAutoOpen } from './screen-open'
 import type { GroupMember, RosterRow } from './types'
@@ -117,7 +115,6 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const pinned = isBotPinned(bot, allMeta)
   const sourceStatus = botSourceStatus(bot)
   const groups = botGroups(meta)
-  const last = bot.last_session
   // Highlight follows the chat on screen (focused session's owner), not the
   // gateway socket's home — a focused tab doesn't swap the socket, and on the
   // old keying the wrong bot stayed highlighted while you read another's chat.
@@ -135,20 +132,12 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   // Keep user photos/pets. Drop the 160px SVG backfill so the math face can move.
   const photo = Boolean(image && !isBackfilledFacePng(image))
   const turnBusy = useTurnBusy()
-  // Preview identity must match click identity (#88200): when the backend
-  // resolved the pinned canonical chat, preview THAT session — not the
-  // profile's most recent (but unrelated) activity. Activity signals
-  // (age label, pulse dot) follow the same rule via botActivitySession:
-  // the canonical Bot Chat is hidden from last_session, so keying age off
-  // last_session alone shows "6d ago" on a bot you just messaged.
-  const previewSession = bot.canonical_session || last
   const activitySession = botActivitySession(bot)
   // A live kanban/tool worker gates only the pulse/mood (#90268). The age is
   // the last time the bot did ANYTHING — chat or delegated worker run — so a
   // delegate-only specialist that ran all day no longer snaps back to "11d"
   // the moment the 150 s liveness window lapses (#105874). An absent
   // worker_session (past the gateway's 20-row window) degrades to chat age.
-  const workerActive = workerActiveAt(bot)
   const rowAgeTs = Math.max(activitySession?.last_active || 0, bot.worker_session?.last_active || 0)
 
   const groupKeys = useValue($activeGroupMemberKeys)
@@ -170,22 +159,10 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
     attentionByKey[`${bot?.connectionId || activeConnectionId}::${bot?.name || 'default'}`] ||
     null
 
-  // WHO sent the last message (bot-to-bot DM vs human) — the full stored
-  // history lives in the canonical chat, not inline.
-  // Preview identity must match click identity (#88200): when the backend
-  // resolved the pinned canonical chat, preview THAT session — not the
-  // profile's most recent (but unrelated) activity. Liveness checks above
-  // keep last_session semantics: any recent activity means the bot is alive.
-  const { fromBot } = previewKind(previewSession?.preview, $lastRoster.get(), bot.connectionId)
-
-  // DM previews read like DMs: strip the delivery prefix, keep the message.
-  const displayPreview = stripPreviewMarkdown(
-    fromBot ? (previewSession?.preview || '').replace(A2A_PREFIX_RE, '').trim() || '…' : previewSession?.preview || ''
-  )
-
+  const displayPreview = botChatPreview(bot, $lastRoster.get())
   const handle = botHandle(bot.name, bot)
   const gatewayLabel = bot.connectionLabel || (bot.connectionId === 'local' ? b.bot.thisDevice : '')
-  const showDetailsRow = Boolean(showHandle || displayPreview || fromBot)
+  const showDetailsRow = Boolean(showHandle || displayPreview)
 
   const rowTooltip = [displayName(bot, meta), `@${handle}`, gatewayLabel, sourceStatus.label]
     .filter(Boolean)
@@ -214,12 +191,10 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
     }
   }
 
-  // Rows and Active Now share the exact-owner open path; only that path may
-  // activate a source and resolve the canonical Bot Chat. ⌘/⌃-click opens
-  // the Bot Chat as a stacked tab beside the current one (same modifier the
-  // Sessions rows honour) instead of replacing whatever main holds.
-  const open = (event?: { ctrlKey?: boolean; metaKey?: boolean }) =>
-    void openRosterBot(bot, { intent: event?.metaKey || event?.ctrlKey ? 'tab' : 'in-place' })
+  // Keep every visited Bot Chat alive as a persistent tile (like WeChat/Grok
+  // Bot), so switching back to any previously opened bot hits
+  // `focusExistingBotTab` synchronously in 0ms while refreshing silently.
+  const open = () => void openRosterBot(bot, { intent: 'tab' })
 
   // DRAG lives on the row button itself: it already takes pointer events, so
   // the click that opens the bot and the drag that files it are one element's
@@ -233,11 +208,12 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
   const row = (
     <RowButton
       aria-busy={isOpening || undefined}
+      aria-current={isActive ? 'page' : undefined}
       aria-label={rowTooltip}
       className={cn(
         'flex w-full min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-md px-2 py-2 text-left transition-colors',
         'hover:bg-(--chrome-action-hover)',
-        isActive && 'bg-(--ui-row-active-background)',
+        isActive && 'bg-(--ui-row-active-background) ring-1 ring-inset ring-(--ui-accent)/30',
         // The row being dragged fades in place; the browser's drag image is
         // the row itself, so the ghost under the pointer is the full row.
         dragging && 'opacity-40'
@@ -260,7 +236,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           mood={botMood}
           name={bot.name}
           shape={shape}
-          size={34}
+          size={36}
         />
       </div>
       <div className="min-w-0 flex-1">
@@ -282,7 +258,7 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
               </Tip>
             ) : null}
             <Tip label={rowTooltip}>
-              <span className="min-w-0 truncate text-[0.8125rem] font-medium">{displayName(bot, meta)}</span>
+              <span className="min-w-0 truncate text-sm font-semibold">{displayName(bot, meta)}</span>
             </Tip>
           </div>
           {attention ? (
@@ -304,13 +280,13 @@ export function BotRow({ bot, onDelete, onEdit, onGroup, onNewSection, showHandl
           ) : null}
         </div>
         {showDetailsRow ? (
-          <div className="flex min-w-0 items-center gap-1.5 text-xs text-(--ui-text-tertiary)">
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-(--ui-text-secondary)">
             {showHandle ? (
-              <span className="shrink-0 font-mono text-[0.6875rem] text-(--ui-text-quaternary)">{`@${handle}`}</span>
+              <span className="max-w-1/2 truncate font-mono text-[0.6875rem] text-(--ui-text-tertiary)">{`@${handle}`}</span>
             ) : null}
             {showHandle && displayPreview ? <span className="shrink-0 text-(--ui-text-quaternary)">·</span> : null}
             {displayPreview ? (
-              <span className={cn('min-w-0 truncate', fromBot && 'italic')}>{displayPreview}</span>
+              <span className="min-w-0 truncate" dir="auto">{displayPreview}</span>
             ) : null}
           </div>
         ) : null}

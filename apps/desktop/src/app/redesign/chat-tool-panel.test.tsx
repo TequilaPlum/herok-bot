@@ -16,6 +16,7 @@ import {
 import { $routeCollapsedPanes } from '@/components/pane-shell/tree/store-route-collapse'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
 import { $fileBrowserOpen } from '@/store/layout'
+import { $overviewOpen } from '@/store/overview-pane'
 import { $rotatedSessionIds } from '@/store/preview-ownership'
 import { $reviewOpen } from '@/store/review'
 import { $selectedStoredSessionId } from '@/store/session'
@@ -79,6 +80,30 @@ it('starts the first new chat after booting on a new chat from the last layout',
 
   focus(null)
   expect(openTools()).toEqual(['files'])
+})
+
+it('keeps web chat details per contact, including a reload, without spreading them to new chats', () => {
+  document.documentElement.dataset.hermesDesktopHost = 'browser'
+  try {
+    focus('a')
+    $chatToolPanels.set({ a: ['overview'] })
+    stops.push(bindChatToolPanels())
+    expect($overviewOpen.get()).toBe(true)
+    focus('b')
+    expect($overviewOpen.get()).toBe(false)
+    act(() => $fileBrowserOpen.set(true))
+    focus('a')
+    expect($overviewOpen.get()).toBe(true)
+    expect($fileBrowserOpen.get()).toBe(false)
+    act(() => $overviewOpen.set(false))
+    focus('b')
+    expect($fileBrowserOpen.get()).toBe(true)
+    focus('a')
+    expect($overviewOpen.get()).toBe(false)
+  } finally {
+    delete document.documentElement.dataset.hermesDesktopHost
+    $overviewOpen.set(false)
+  }
 })
 
 describe('each chat keeps its own tool panel (redesign)', () => {

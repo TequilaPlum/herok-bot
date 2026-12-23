@@ -13,6 +13,8 @@ import {
 } from 'react'
 import { useLocation } from 'react-router'
 
+import { PersonalHub } from '@/app/personal-hub'
+import { useBotMessenger } from '@/app/redesign/use-bot-messenger'
 import catalogWingRetro from '@/assets/catalog-wing-retro.svg'
 import figmaRobot from '@/assets/figma-rail-robot.svg'
 import { Button } from '@/components/ui/button'
@@ -824,6 +826,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
   // A focused tile makes the rail follow the chat, except under an overlay (Settings): that covers
   // the whole tree, so Chats must navigate back instead of folding a sidebar nobody can see.
   const view = focusedSessionIsTile && !isOverlayView(routeView) ? 'chat' : routeView
+  const messenger = useBotMessenger()
   const pluginPages = useSimplifiedPluginPages()
   const navPrefs = useContributions(SIDEBAR_NAV_PREFS_AREA)
   const inboxAvailable = useStore($inboxAvailable)
@@ -919,7 +922,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
   })
 
   const items = [
-    ...anchored.map(coreItem),
+    ...anchored.filter(item => !messenger || item.area !== 'profiles').map(coreItem),
     ...applySidebarNavPrefs(
       [
         ...movable.map(coreItem),
@@ -1025,6 +1028,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
       )}
       <div className="portal-rail-group portal-rail-foot">
         {footer}
+        <PersonalHub collapsed={collapsed} />
         <PortalUpdateRow />
         <PortalSettingsMenu active={view === 'settings'} />
       </div>
@@ -1043,7 +1047,10 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
           aria-orientation="vertical"
           aria-valuemax={GLOBAL_NAV_MAX_WIDTH}
           aria-valuemin={GLOBAL_NAV_COLLAPSED_WIDTH}
-          aria-valuenow={Math.min(GLOBAL_NAV_MAX_WIDTH, Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth)))}
+          aria-valuenow={Math.min(
+            GLOBAL_NAV_MAX_WIDTH,
+            Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth))
+          )}
           aria-valuetext={ariaValueText}
           className="portal-nav-resize-handle"
           data-slot="global-nav-resize-handle"

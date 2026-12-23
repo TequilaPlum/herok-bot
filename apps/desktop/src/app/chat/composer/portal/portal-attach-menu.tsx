@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import { composerPanelCard } from '@/components/chat/composer-dock'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -22,6 +24,7 @@ import { GHOST_ICON_BTN } from '../control-classes'
 import { PORTAL_TIP_DELAY } from './tip'
 
 interface PortalAttachMenuProps {
+  children?: ReactNode
   advanced: boolean
   disabled: boolean
   onInsertText: (text: string) => void
@@ -39,6 +42,7 @@ interface PortalAttachMenuProps {
  */
 export function PortalAttachMenu({
   advanced,
+  children,
   disabled,
   onInsertText,
   onOpenUrlDialog,
@@ -68,7 +72,7 @@ export function PortalAttachMenu({
           <Button
             aria-label={c.addFilesOrLinks}
             className={cn(GHOST_ICON_BTN, 'portal-composer-attach')}
-            disabled={disabled || !anyAction}
+            disabled={disabled || (!anyAction && !children)}
             size="icon"
             type="button"
             variant="ghost"
@@ -77,7 +81,12 @@ export function PortalAttachMenu({
           </Button>
         </DropdownMenuTrigger>
       </Tip>
-      <DropdownMenuContent align="start" className={cn('w-60', composerPanelCard)} side="top" sideOffset={6}>
+      <DropdownMenuContent
+        align="start"
+        className={cn('w-60', composerPanelCard, children && 'phone-composer-menu')}
+        side="top"
+        sideOffset={6}
+      >
         <DropdownMenuLabel className="px-2 pb-0.5 pt-0.5 text-ds-micro font-semibold uppercase tracking-wider text-(--ui-text-tertiary)">
           {c.attachLabel}
         </DropdownMenuLabel>
@@ -103,9 +112,11 @@ export function PortalAttachMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <div className="px-2 py-1 text-ds-caption text-(--ui-text-secondary)" data-slot="portal-composer-attach-tip">
-          {advanced ? c.attachTipAdvanced : c.attachTipSimple(formatCombo('mod+v'))}
-        </div>
+        {children ?? (
+          <div className="px-2 py-1 text-ds-caption text-(--ui-text-secondary)" data-slot="portal-composer-attach-tip">
+            {advanced ? c.attachTipAdvanced : c.attachTipSimple(formatCombo('mod+v'))}
+          </div>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )

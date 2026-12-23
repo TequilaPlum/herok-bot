@@ -35,6 +35,20 @@ import type { RosterRow } from './types'
 // fresh mount doesn't mark ancient history unread.
 let watermarksSeeded = false
 
+// Cache only successful opens per source-qualified bot key + observed
+// canonical last_active watermark, never busy or failed refreshes. Keying by
+// botRosterKey (not object identity) keeps Portal's hydrated rows and freshly
+// refetched roster snapshots on the fast 0ms A-B-A path while still syncing
+// immediately whenever last_active advances.
+const FRONTED_SYNC_TTL_MS = 30_000
+const syncedTabs = new Map<string, { lastActive: number; syncedAt: number }>()
+
+function closeBotsDrawerOnNarrow() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('hermes:pane-toggle-reveal', { detail: { id: 'bots', mode: 'close' } }))
+  }
+}
+
 /** User pref: toast on every new bot activity. Default OFF — a busy roster
  *  (cron runs, bot-to-bot chatter) turns the toasts into a firehose, and the
  *  unread badge already carries the signal. Persisted via ctx.storage. */
@@ -225,11 +239,30 @@ export function trackInboundActivity(roster: RosterRow[]) {
       const meta = botRosterMeta(bot, $botMeta.get())
       const label = displayName(bot, meta)
       const inbound = /^Message from/i.test(preview)
+      const title = inbound ? `\uD83E\uDD16 New message for ${label}` : `${label} has new activity`
+      const message = preview.slice(0, 140) || 'Open the chat to see it.'
       host.notify({
         kind: 'info',
-        title: inbound ? `\uD83E\uDD16 New message for ${label}` : `${label} has new activity`,
-        message: preview.slice(0, 140) || 'Open the chat to see it.'
+        title,
+        message
       })
+
+      if (
+        typeof document !== 'undefined' &&
+        document.hidden &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          const notif = new Notification(title, { body: message, tag: `hermes-bot:${key}` })
+          notif.onclick = () => {
+            window.focus()
+            notif.close()
+          }
+        } catch {
+          /* Notification API blocked or unavailable */
+        }
+      }
     }
   }
 }
@@ -256,13 +289,19 @@ function refreshOpenBotChat(bot: RosterRow, { allowWhileBusy = false }: { allowW
     return
   }
 
+  const syncKey = botRosterKey(bot)
+  const lastActive = bot.canonical_session?.last_active ?? 0
   const generation = getBotOpenGeneration()
-  void openBotCanonicalChat(bot, {
-    background: true,
-    openingStillCurrent: () => generation === getBotOpenGeneration()
-  }).catch(() => {
-    /* the next click or reclaim event re-resolves it */
-  })
+  const openingStillCurrent = () => generation === getBotOpenGeneration()
+  void openBotCanonicalChat(bot, { background: true, openingStillCurrent })
+    .then(opened => {
+      if (opened && openingStillCurrent()) {
+        syncedTabs.set(syncKey, { lastActive, syncedAt: Date.now() })
+      }
+    })
+    .catch(() => {
+      syncedTabs.delete(syncKey)
+    })
 }
 
 /** Release the pending-open mark, but only for the flight that set it: a
@@ -334,11 +373,13 @@ export interface OpenRosterBotOptions {
   /** The name the clicked row shows (the redesign's agent rows read the profile name). A failure
    *  toast names the agent with it and says why in its body, so it never names another agent. */
   label?: string
+  /** Only the latest click reports a failure. A superseded request is silent. */
+  onFailure?: (reason: 'reach' | 'open' | 'conflict', openWindow?: () => void) => void
 }
 
 export async function openRosterBot(
   inputBot: RosterRow,
-  { intent = 'in-place', label }: OpenRosterBotOptions = {}
+  { intent = 'in-place', label, onFailure }: OpenRosterBotOptions = {}
 ): Promise<boolean> {
   const bot = inputBot.canonical_session ? inputBot : hydrateRosterBot(inputBot, $lastRoster.get())
   const generation = bumpBotOpenGeneration()
@@ -359,10 +400,17 @@ export async function openRosterBot(
   haptic('tap')
   saveSelectedRosterBot(bot)
   setBotsWorkspaceOwner(botWorkspaceOwnerKey(bot), bot)
-  const dismissedGroup = dismissGroupChatForBotOpen()
+  let dismissedGroup: null | { group: string; roomId: string } = null
+  const dismissGroupNow = () => {
+    if (dismissedGroup !== null) {
+      return
+    }
 
-  if (!dismissedGroup) {
-    $groupChatWorkspace.set(null)
+    dismissedGroup = dismissGroupChatForBotOpen()
+
+    if (!dismissedGroup) {
+      $groupChatWorkspace.set(null)
+    }
   }
 
   const restorePreviousGroup = () => {
@@ -391,6 +439,7 @@ export async function openRosterBot(
   const fronted = focusExistingBotTab(bot)
 
   if (fronted) {
+    dismissGroupNow()
     // The canonical chat is on screen: no source activation, no registry
     // round-trip. Retire every known canonical identity under the bot's owning
     // profile only once fronting succeeds, and record both identities so the
@@ -404,13 +453,22 @@ export async function openRosterBot(
     ])
     $openBotChat.set({ key, openedRegistryId: fronted.registryId, openedSessionId: fronted.storedSessionId })
 
-    // Fronting is presentation-only: the pane keeps whatever transcript it
-    // last painted, which can predate rows the bot wrote while the user was
-    // elsewhere (another bot's turn, a cron delivery, a teammate's
-    // message_agent). Force a registry open so forceResume re-pulls the
-    // latest transcript instead of leaving a stale snapshot until the next
-    // user turn (#99393 class; #95600 only covered the not-yet-open path).
-    refreshOpenBotChat(bot, { allowWhileBusy: true })
+    // Fronting is presentation-only: re-pull when the roster observed new
+    // activity (cron delivery, teammate message, another tab) or the sync TTL
+    // elapsed, while skipping redundant cross-ocean resumes on rapid switches
+    // between unchanged tabs (#99393).
+    const synced = syncedTabs.get(key)
+    const activityTs = bot.canonical_session?.last_active ?? 0
+    if (
+      !synced ||
+      host.state.busy.get() ||
+      activityTs > synced.lastActive ||
+      Date.now() - synced.syncedAt >= FRONTED_SYNC_TTL_MS
+    ) {
+      refreshOpenBotChat(bot, { allowWhileBusy: true })
+    }
+
+    closeBotsDrawerOnNarrow()
 
     return true
   }
@@ -431,6 +489,7 @@ export async function openRosterBot(
     if (generation === getBotOpenGeneration()) {
       $openBotChat.set(null)
       restorePreviousGroup()
+      onFailure?.('reach')
       notifyBotOpenFailure(error, bot, 'reach', label ? { botName: label, explain: true } : undefined)
     }
 
@@ -458,6 +517,7 @@ export async function openRosterBot(
     }
 
     if (opened) {
+      dismissGroupNow()
       // Retire both the durable registry id and the compression-lineage tip under
       // the bot's owning profile once the chat actually opened — a failed or
       // superseded open leaves the unread indicator intact.
@@ -481,7 +541,9 @@ export async function openRosterBot(
         openedRegistryId: opened.registryId,
         openedSessionId: opened.openedId
       })
+      syncedTabs.set(key, { lastActive: bot.canonical_session?.last_active ?? 0, syncedAt: Date.now() })
       settlePendingBotOpen(generation)
+      closeBotsDrawerOnNarrow()
 
       return true
     }
@@ -494,6 +556,12 @@ export async function openRosterBot(
     if (generation === getBotOpenGeneration()) {
       $openBotChat.set(null)
       restorePreviousGroup()
+      if (error instanceof Error && error.name === 'SessionOwnerConflictError') {
+        const action = 'openWindow' in error ? error.openWindow : undefined
+        onFailure?.('conflict', typeof action === 'function' ? () => action() : undefined)
+      } else {
+        onFailure?.('open')
+      }
       notifyBotOpenFailure(error, bot, 'open', { botName: label || displayName(bot, meta), explain: Boolean(label) })
     }
 

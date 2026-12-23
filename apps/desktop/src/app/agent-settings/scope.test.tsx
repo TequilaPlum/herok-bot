@@ -79,7 +79,8 @@ it('opens the canonical chat on its owner, lists no chats, and drops the page wh
       targetProfile: 'default',
       connectionId: 'alpha',
       sourceScoped: true
-    })
+    }),
+    { intent: 'tab' }
   )
   expect(onClose).toHaveBeenCalledOnce()
   // The agent's settings open on its settings: its chats live in the sidebar, not here.

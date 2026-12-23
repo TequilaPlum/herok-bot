@@ -157,7 +157,10 @@ export function noteSessionVisit(
     return false
   }
 
-  const state = historyState()
+  const state = { ...historyState() }
+  // A contact picked from the phone list pushes the conversation over that list.
+  if (state.botScreen === 'contacts') state.botScreen = 'chat'
+  else delete state.botScreen
   const target = liveNavigate ?? navigate
 
   if (focus.focused === 'main') {
@@ -247,6 +250,7 @@ export function useSessionHistoryReplay(navigate: NavigateFunction): void {
   // The entry the window STARTED on was never replayed. A fresh mount (`⌘R`) can carry a visit in
   // `location.state`, and treating that as a POP replaced the route the user had reloaded on.
   const replayedKey = useRef<null | string>(location.key)
+  const detailParent = useRef<string | null>(null)
 
   useEffect(() => registerSessionHistoryNavigate(navigate), [navigate])
 
@@ -258,11 +262,18 @@ export function useSessionHistoryReplay(navigate: NavigateFunction): void {
 
     // Every entry change updates the latch, not just a replayed POP: otherwise PUSH/REPLACE onto
     // another entry left the old key latched and the next Back to that visit was skipped.
+    // A warm Bot switch can focus a tile without recording a visit. Returning from
+    // its details must not replay a stale visit (or front the main pane instead).
+    const returningFromDetails = detailParent.current === location.key
+    detailParent.current = location.state?.botScreen === 'details' && action === 'PUSH' ? replayedKey.current : null
     replayedKey.current = location.key
 
-    if (action !== 'POP') {
+    if (action !== 'POP' || returningFromDetails) {
       return
     }
+
+    // A phone overlay is a navigation destination, not a request to switch the underlying chat.
+    if (location.state?.botScreen === 'contacts' || location.state?.botScreen === 'details') return
 
     const visit = sessionVisitFromState(location.state)
 

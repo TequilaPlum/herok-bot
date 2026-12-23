@@ -22,7 +22,12 @@ const EDGE = '--sticky-prompt-edge'
 // composer, suppress the fade curtain so it never blacks out the narrow live strip.
 const MIN_EDGE_VISIBLE_PX = 144
 
-function findActivePrompt(visible: ReadonlySet<HTMLElement>, viewportTop: number, scale: number) {
+function findActivePrompt(
+  visible: ReadonlySet<HTMLElement>,
+  viewportTop: number,
+  scale: number,
+  stickyTopCache: WeakMap<HTMLElement, number>
+) {
   let activePrompt: HTMLElement | null = null
   let exclusionBottom = viewportTop
   let atRest = false
@@ -37,7 +42,14 @@ function findActivePrompt(visible: ReadonlySet<HTMLElement>, viewportTop: number
     }
 
     const promptRect = prompt.getBoundingClientRect()
-    const stickyTop = (Number.parseFloat(getComputedStyle(prompt).top) || 0) * scale
+    let rawStickyTop = stickyTopCache.get(prompt)
+
+    if (rawStickyTop === undefined) {
+      rawStickyTop = Number.parseFloat(getComputedStyle(prompt).top) || 0
+      stickyTopCache.set(prompt, rawStickyTop)
+    }
+
+    const stickyTop = rawStickyTop * scale
 
     if (promptRect.top > viewportTop + stickyTop + 1 || promptRect.bottom <= viewportTop) {
       continue
@@ -174,7 +186,12 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
   const observed = new Set<HTMLElement>()
   const visible = new Set<HTMLElement>()
   const clipped = new Set<HTMLElement>()
+  let stickyTopCache = new WeakMap<HTMLElement, number>()
   let frame = 0
+
+  const invalidateStickyTop = () => {
+    stickyTopCache = new WeakMap<HTMLElement, number>()
+  }
 
   const measure = () => {
     frame = 0
@@ -183,7 +200,7 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
     const viewportRect = viewport.getBoundingClientRect()
     const scale = browserUiScale(viewport, viewportRect)
     const viewportTop = viewportRect.top
-    const { activePrompt, atRest, exclusionBottom } = findActivePrompt(visible, viewportTop, scale)
+    const { activePrompt, atRest, exclusionBottom } = findActivePrompt(visible, viewportTop, scale, stickyTopCache)
     const { hasStraddlingClip, next } = activePrompt
       ? collectClippedElements(visible, activePrompt, exclusionBottom, scale)
       : { hasStraddlingClip: false, next: new Map<HTMLElement, number>() }
@@ -237,7 +254,12 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
     }
   }
 
-  const sizes = new ResizeObserver(schedule)
+  const onResizeOrZoom = () => {
+    invalidateStickyTop()
+    schedule()
+  }
+
+  const sizes = new ResizeObserver(onResizeOrZoom)
 
   const intersections = new IntersectionObserver(
     entries => {
@@ -259,6 +281,7 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
   )
 
   const reconcile = () => {
+    invalidateStickyTop()
     const groups = new Set(content.querySelectorAll<HTMLElement>(GROUP))
     const viewportRect = viewport.getBoundingClientRect()
 
@@ -297,7 +320,7 @@ function observeStickyPromptClip(viewport: HTMLElement, content: HTMLElement, ed
   sizes.observe(viewport)
   sizes.observe(content)
   viewport.addEventListener('scroll', schedule, { passive: true })
-  const unsubscribeZoom = window.hermesDesktop?.zoom?.onChanged?.(schedule)
+  const unsubscribeZoom = window.hermesDesktop?.zoom?.onChanged?.(onResizeOrZoom)
 
   const dispose = () => {
     intersections.disconnect()

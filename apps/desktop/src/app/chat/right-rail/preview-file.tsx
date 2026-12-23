@@ -8,7 +8,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactNode
 } from 'react'
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from 'streamdown'
 
 import { getApiRequestConnection } from '@/api/client'
@@ -28,6 +28,7 @@ import {
   DesktopFileMissingError,
   desktopFsCacheKey,
   desktopFsRequestRouteKey,
+  type DesktopFsSessionScope,
   desktopGitRoot,
   isReadFileErrorResult,
   readDesktopFileText,
@@ -62,6 +63,7 @@ import { $connection, $currentCwd } from '@/store/session'
 import { notifyWorkspaceChanged } from '@/store/workspace-events'
 
 import { resolveBinaryPreviewDataUrl, useLocalFileAutoRefresh } from './preview-file-watch'
+import { MarkdownImage, PreviewNoteContext, rehypePreviewImages } from './preview-markdown-image'
 
 const SHIKI_THEME = { dark: 'github-dark-default', light: 'github-light-default' } as const
 const TEXT_PREVIEW_MAX_BYTES = 512 * 1024
@@ -399,19 +401,6 @@ function MarkdownTable({ className, ...rest }: ComponentProps<'table'>) {
   )
 }
 
-function MarkdownImage({ alt, src, ...rest }: ComponentProps<'img'>) {
-  return (
-    <img
-      alt={alt ?? ''}
-      className="my-3 max-h-96 w-auto max-w-full rounded-lg border border-border object-contain shadow-sm"
-      src={src}
-      {...rest}
-    />
-  )
-}
-
-const PreviewNoteContext = createContext<string | undefined>(undefined)
-
 const MARKDOWN_LINK_CLASS = 'text-foreground underline underline-offset-2 hover:text-primary'
 
 async function openLinkedNote(target: string, filePath?: string) {
@@ -426,7 +415,7 @@ async function openLinkedNote(target: string, filePath?: string) {
 // native; a blank window is denied by Electron), `#preview/…` → the preview
 // rail, `#fragment` → scroll this note (the hash must never reach the router).
 function MarkdownLink({ children, className, href, node: _node, ...rest }: ComponentProps<'a'> & { node?: unknown }) {
-  const filePath = useContext(PreviewNoteContext)
+  const { filePath } = useContext(PreviewNoteContext)
   const raw = href?.trim() ?? ''
   const fileTarget = previewTargetFromMarkdownHref(raw)
   const linkClass = cn(MARKDOWN_LINK_CLASS, className)
@@ -494,13 +483,29 @@ const MARKDOWN_COMPONENTS = {
 
 // Passing either plugin list REPLACES Streamdown's defaults, so both spread them.
 const PREVIEW_REMARK_PLUGINS = [...Object.values(defaultRemarkPlugins), remarkPreviewFileLinks]
-const PREVIEW_REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), rehypePreviewHeadingIds]
+const PREVIEW_REHYPE_PLUGINS = [rehypePreviewImages, ...Object.values(defaultRehypePlugins), rehypePreviewHeadingIds]
 
-export function MarkdownPreview({ filePath, text }: { filePath?: string; text: string }) {
+interface MarkdownPreviewProps {
+  filePath?: string
+  scope?: DesktopFsSessionScope
+  text: string
+}
+
+export function MarkdownPreview({ filePath, scope, text }: MarkdownPreviewProps) {
+  const connectionId = scope?.owner?.connectionId
+  const profile = scope?.owner?.profile
+  const sessionId = scope?.sessionId
+  const note = useMemo(
+    () => ({
+      filePath,
+      scope: { owner: connectionId || profile ? { connectionId, profile } : undefined, sessionId }
+    }),
+    [filePath, connectionId, profile, sessionId]
+  )
   const mathText = useMemo(() => normalizeFilePreviewMath(text), [text])
 
   return (
-    <PreviewNoteContext.Provider value={filePath}>
+    <PreviewNoteContext.Provider value={note}>
       <div
         className="preview-markdown mx-auto max-w-3xl px-4 py-3 text-sm text-foreground"
         data-preview-markdown=""
@@ -1415,7 +1420,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
         />
         <div className="min-h-0 flex-1 overflow-auto">
           {mode === 'rendered' ? (
-            <MarkdownPreview filePath={filePath} text={state.text} />
+            <MarkdownPreview filePath={filePath} scope={{ sessionId }} text={state.text} />
           ) : mode === 'diff' ? (
             <FileDiffPanel
               className="mx-0 mb-0 h-full max-h-none"

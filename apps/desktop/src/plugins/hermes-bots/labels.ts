@@ -127,12 +127,30 @@ export function botProfileIdentity(name: string, title: string) {
   }
 }
 
+// The one-line preview has neither room for a typeset equation nor a reason
+// to load KaTeX. Preserve simple names and use a neutral marker for complex TeX.
+function previewEquation(source: string, placeholder: string): string {
+  const value = source.trim()
+    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}/g, '$1')
+    .replace(/\\(times|cdot|leq|geq|neq|approx|pm|to)\b/g, (_, op: string) =>
+      ({ times: '×', cdot: '·', leq: '≤', geq: '≥', neq: '≠', approx: '≈', pm: '±', to: '→' }[op] ?? op))
+    .replace(/([_^])\{([^{}]*)\}/g, '$1$2')
+    .replace(/\^2\b/g, '²')
+    .replace(/\^3\b/g, '³')
+  return /[\\{}]/.test(value) || value.length > 64 ? placeholder : value
+}
+
 /** Flatten markdown syntax out of a one-line roster preview so rows read
  *  like Discord's — no raw **bold**, `code`, > quotes, or [link](url)
  *  characters in the preview line. */
-export function stripPreviewMarkdown(text: unknown) {
+export function stripPreviewMarkdown(text: unknown, placeholder = '[Math]') {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/\\\(([^\n]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([^$]+)\$\$|(?<!\\)\$([^\s$][^$\n]*?)\$(?!\d)/g,
+      (full, inline, block, display, single) => {
+        if (single && /^\d[\d.,]*\s/.test(single)) return full
+        return previewEquation(inline ?? block ?? display ?? single, placeholder)
+      })
     .replace(/`([^`\n]*)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

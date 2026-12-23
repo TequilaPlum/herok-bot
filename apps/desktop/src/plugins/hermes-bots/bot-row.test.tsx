@@ -161,7 +161,7 @@ describe('the row delegates the open and claims no activation authority', () => 
     fireEvent.click(renderRow(bot))
 
     expect(ensureAgent).not.toHaveBeenCalled()
-    expect(openRosterBot.mock.calls).toEqual([[bot, { intent: 'in-place' }]])
+    expect(openRosterBot.mock.calls).toEqual([[bot, { intent: 'tab' }]])
   })
 
   it.each([{ metaKey: true }, { ctrlKey: true }])('modifier click %j opens the Bot Chat as a stacked tab', modifiers => {

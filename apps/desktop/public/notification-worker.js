@@ -9,6 +9,7 @@
 
 /** What the tab a click brings forward receives; src/lib/browser-notifications.ts reads it. */
 const FOCUS_SESSION_MESSAGE = 'hermes:focus-session'
+const PERSONAL_HUB_MESSAGE = 'hermes:personal-hub'
 /** Asks a tab for the id it puts in the notifications it shows; it answers on the port sent with it. */
 const TAB_QUERY = 'hermes:tab-query'
 /** Asks the worker for the calling tab's browser-assigned WindowClient.id so clicks find suspended tabs. */
@@ -302,10 +303,59 @@ self.addEventListener('message', event => {
   }
 })
 
+self.addEventListener('push', event => {
+  let payload
+  try {
+    payload = event.data?.json()
+  } catch {
+    return
+  }
+  if (payload?.type !== 'personal') {
+    return
+  }
+
+  // The lock screen must never contain the reminder text or a deep link from the payload.
+  event.waitUntil(
+    self.registration.showNotification('个人提醒', {
+      body: '打开 Hermes 查看详情。',
+      data: { type: 'personal' },
+      icon: new URL('ds-assets/hermes-192.png', self.registration.scope).href,
+      silent: payload.priority === 'low'
+    })
+  )
+})
+
 self.addEventListener('notificationclick', event => {
   event.notification.close()
-  event.waitUntil(openHermes(event.notification.data ?? {}))
+  const data = event.notification.data ?? {}
+  event.waitUntil(data.type === 'personal' ? openPersonalHub() : openHermes(data))
 })
+
+async function openPersonalHub() {
+  const scope = new URL(self.registration.scope)
+  const windows = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' })
+  const tab = windows.find(client => {
+    const url = new URL(client.url)
+    return (
+      url.origin === scope.origin && isWebappPage(url) && !url.searchParams.has('connectionId') &&
+      url.searchParams.get('win') !== 'secondary' && client.frameType !== 'nested'
+    )
+  })
+
+  // Don't navigate/reload an active chat. Older renderers may not understand this message yet.
+  if (tab) {
+    try {
+      if ((await queryTab(tab, PERSONAL_HUB_MESSAGE)) === true) {
+        await tab.focus()
+        return
+      }
+    } catch {
+      // The tab closed between matchAll and focus. Open a new one while the click is active.
+    }
+  }
+
+  await self.clients.openWindow(new URL('#personal-hub', scope).href)
+}
 
 /** Whether *url* is a Webapp tab: its base path, with or without the trailing slash, or its index.html. The
  *  app routes in the hash, so its address never leaves that path; the sign-in and launch pages under it
@@ -317,8 +367,8 @@ function isWebappPage(url) {
   return pathname === base || pathname === `${base}/` || pathname === `${base}/index.html`
 }
 
-/** The id *tab* puts in its notifications, or null when it does not answer in time (a frozen tab). */
-function tabIdOf(tab) {
+/** A tab's reply, or null when it does not answer in time (a frozen tab). */
+function queryTab(tab, type) {
   return new Promise(resolve => {
     const { port1, port2 } = new MessageChannel()
 
@@ -330,14 +380,14 @@ function tabIdOf(tab) {
 
     const timer = setTimeout(() => answer(null), TAB_ANSWER_MS)
     port1.onmessage = event => answer(event.data)
-    tab.postMessage({ type: TAB_QUERY }, [port2])
+    tab.postMessage({ type }, [port2])
   })
 }
 
 /** Of *tabs*, the unique tab answering *id* (including a reloaded tab whose sessionStorage kept its id),
  *  or null when zero or multiple tabs (e.g. duplicated tabs cloning sessionStorage) answer *id*. */
 async function exactNotifierTab(tabs, id) {
-  const answers = await Promise.all(tabs.map(tabIdOf))
+  const answers = await Promise.all(tabs.map(tab => queryTab(tab, TAB_QUERY)))
   const matches = tabs.filter((_, i) => answers[i] === id)
 
   return matches.length === 1 ? matches[0] : null

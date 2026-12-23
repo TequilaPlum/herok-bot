@@ -41,6 +41,14 @@ import { readJson, writeJson } from '@/lib/storage'
 import type { SessionInfo } from '@/types/hermes'
 
 import { dropAgentSidebarPreferences, migrateAgentSidebarPreferences } from './agent-sidebar-preferences'
+import {
+  forgetCanonicalBotTile,
+  isCanonicalBotChatTile,
+  matchingSessionTile,
+  selectExcessCanonicalBotTileIds,
+  touchCanonicalBotTile
+} from './bot-tile-cap'
+import { migrateSessionDraft, stashedDraftScopes } from './composer'
 import { dropQueuedLaunchPicksForProfile, migrateQueuedLaunchPicksForProfile } from './composer-queued-pick'
 import { dropStatusDrawersForProfile, migrateStatusDrawersForProfile } from './composer-status-drawer'
 import { registryConnectionKind } from './connection-registry-state'
@@ -2245,28 +2253,32 @@ export function openSessionTile(
   const workspaceOwnerKey = workspaceScope.workspaceMode === 'bots' ? workspaceScope.workspaceOwnerKey : undefined
 
   if (!tiles.some(t => aliases.includes(t.storedSessionId))) {
-    saveTiles([
-      ...tiles,
-      {
-        anchor: dock,
-        before,
-        dir,
-        // The owner route pins the owning backend's socket in the gateway
-        // keep-set (openTileGatewayScopes / foregroundSessionScopes) for as
-        // long as the tile is open. Bot tabs always carry one; a sessions-mode
-        // tile carries one when its opener knows the exact owner — e.g. a
-        // branch child created on its parent's owning connection, whose
-        // draft runtime is otherwise orphan-reaped the moment the pruner
-        // closes the unpinned socket (the resume/reclaim flicker loop,
-        // #93892 shape).
-        ownerProfile: workspaceScope.ownerProfile,
-        ownerRoute: workspaceScope.ownerRoute,
-        storedSessionId,
-        workspaceMode: workspaceScope.workspaceMode,
-        workspaceOwnerKey,
-        workspaceTabTitle: workspaceScope.workspaceMode === 'bots' ? workspaceScope.workspaceTabTitle : undefined
-      }
-    ])
+    const nextTile: SessionTile = {
+      anchor: dock,
+      before,
+      dir,
+      // The owner route pins the owning backend's socket in the gateway
+      // keep-set (openTileGatewayScopes / foregroundSessionScopes) for as
+      // long as the tile is open. Bot tabs always carry one; a sessions-mode
+      // tile carries one when its opener knows the exact owner — e.g. a
+      // branch child created on its parent's owning connection, whose
+      // draft runtime is otherwise orphan-reaped the moment the pruner
+      // closes the unpinned socket (the resume/reclaim flicker loop,
+      // #93892 shape).
+      ownerProfile: workspaceScope.ownerProfile,
+      ownerRoute: workspaceScope.ownerRoute,
+      storedSessionId,
+      workspaceMode: workspaceScope.workspaceMode,
+      workspaceOwnerKey,
+      workspaceTabTitle: workspaceScope.workspaceMode === 'bots' ? workspaceScope.workspaceTabTitle : undefined
+    }
+
+    saveTiles([...tiles, nextTile])
+
+    if (isCanonicalBotChatTile(nextTile)) {
+      touchCanonicalBotTile(storedSessionId)
+      pruneExcessCanonicalBotTiles(storedSessionId)
+    }
     // Adoption is async via the registry — order sync runs after the move path
     // below; a brand-new tile's strip slot is already in `before`.
 
@@ -2277,7 +2289,25 @@ export function openSessionTile(
     setSessionTileWorkspaceScope(storedSessionId, explicitScope)
   }
 
+  if (workspaceScope.workspaceMode === 'bots' && workspaceScope.workspaceTabTitle) {
+    touchCanonicalBotTile(storedSessionId)
+  }
+
   moveSessionTile(storedSessionId, dir, dock, before)
+}
+
+function pruneExcessCanonicalBotTiles(keepStoredSessionId: string) {
+  const states = $sessionStates.get()
+  const drafted = new Set(stashedDraftScopes())
+  const evictIds = selectExcessCanonicalBotTileIds($sessionTiles.get(), {
+    hasDraft: tile => drafted.has(tile.storedSessionId),
+    isBusy: tile => Boolean(tile.runtimeId && states[tile.runtimeId]?.busy),
+    keepStoredSessionId
+  })
+
+  for (const id of evictIds) {
+    discardSessionTile(id)
+  }
 }
 
 function moveSessionTile(storedSessionId: string, dir: TileDock, dock?: string, before?: null | string) {
@@ -2319,7 +2349,7 @@ export function focusOpenSession(
   // callers opened the same chat in a second tab. Match any id of the
   // lineage instead, and front the tile under ITS key.
   const aliases = lineageAliases(storedSessionId, $sessions.get())
-  const tile = $sessionTiles.get().find(t => aliases.includes(t.storedSessionId))
+  const tile = matchingSessionTile($sessionTiles.get(), aliases, workspaceScope)
 
   if (tile) {
     const paneId = `${TILE_PANE_PREFIX}${tile.storedSessionId}`
@@ -2412,7 +2442,13 @@ export function focusWorkspaceOwnerSessionTile(
       }
     })
 
+    const nextTipId = onlyStoredIds?.[onlyStoredIds.length - 1]
+
     for (const tile of stale) {
+      if (nextTipId && nextTipId !== tile.storedSessionId) {
+        migrateSessionDraft(tile.storedSessionId, nextTipId)
+      }
+
       discardSessionTile(tile.storedSessionId)
     }
 
@@ -2434,10 +2470,20 @@ export function focusWorkspaceOwnerSessionTile(
   const paneIds = owned.map(tile => `${TILE_PANE_PREFIX}${tile.storedSessionId}`).reverse()
   const paneId = resolveRememberedActivePane(workspaceScopeKey('bots', workspaceOwnerKey), paneIds) ?? paneIds[0]
   const storedSessionId = paneId.slice(TILE_PANE_PREFIX.length)
+  const targetTile = owned.find(tile => tile.storedSessionId === storedSessionId)
 
-  return focusOpenSession(storedSessionId, { workspaceMode: 'bots', workspaceOwnerKey }) === 'tile'
-    ? storedSessionId
-    : null
+  const focused =
+    focusOpenSession(storedSessionId, {
+      ...(targetTile?.ownerRoute ? { ownerRoute: targetTile.ownerRoute } : {}),
+      workspaceMode: 'bots',
+      workspaceOwnerKey
+    }) === 'tile'
+
+  if (focused && targetTile && isCanonicalBotChatTile(targetTile)) {
+    touchCanonicalBotTile(storedSessionId)
+  }
+
+  return focused ? storedSessionId : null
 }
 
 /** Does a sidebar click still need to navigate after `focusOpenSession`? A miss
@@ -2537,6 +2583,7 @@ export function closeSessionTile(storedSessionId: string) {
     })
   }
 
+  forgetCanonicalBotTile(storedSessionId)
   saveTiles($sessionTiles.get().filter(t => t.storedSessionId !== storedSessionId))
 
   // A settled session may never publish again, so the publish-time eviction
@@ -2584,6 +2631,7 @@ export function discardSessionTile(storedSessionId: string) {
     dropSessionState(runtimeId)
   }
 
+  forgetCanonicalBotTile(storedSessionId)
   saveTiles($sessionTiles.get().filter(t => t.storedSessionId !== storedSessionId))
 }
 

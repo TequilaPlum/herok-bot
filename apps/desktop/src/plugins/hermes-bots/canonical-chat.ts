@@ -170,7 +170,9 @@ async function openStoredBotChat(
     // Default to the same in-place behavior as a session row. Explicit tab
     // opens preserve main; either intent fronts an already-open session first.
     intent,
-    awaitHydration: !background,
+    // Tab-mode Bot switches keep each bot alive in memory and hydrate inside
+    // its tile without raising the full-window blocking swap veil.
+    awaitHydration: !background && intent !== 'tab',
     expectHistory,
     forceResume: true,
     hydrationTimeoutMs,
@@ -344,7 +346,7 @@ export function notifyBotOpenFailure(
 ) {
   // The sign-in prompt is the answer: an error toast beside it repeats it, and outlives the sign-in
   // (the next click opens the chat, yet the old "Could not open" still quotes the old login).
-  if (errorAndCause(error).some(isCloudSignInRefusal)) {
+  if (errorAndCause(error).some(cause => isCloudSignInRefusal(cause) || (cause as Error)?.name === 'SessionOwnerConflictError')) {
     return
   }
 
@@ -928,6 +930,13 @@ export async function openBotCanonicalChat(
   owner: RosterRow | string,
   { background = false, openingStillCurrent = null, intent = 'in-place' }: OpenCanonicalChatOptions = {}
 ): Promise<CanonicalChatOpen | null> {
+  if (!background && intent === 'tab' && typeof owner !== 'string' && owner.canonical_session) {
+    const hint = owner.canonical_session.resolved_id || owner.canonical_session.id
+    const route = botConnectionRoute(owner)
+    if (hint && route) {
+      host.prefetchBotPage?.(hint, route)
+    }
+  }
   const existing = await findExistingCanonicalChat(owner)
 
   if (existing?.id && typeof host.openSession === 'function') {

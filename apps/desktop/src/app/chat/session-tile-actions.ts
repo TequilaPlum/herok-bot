@@ -82,6 +82,7 @@ import {
 } from '../session/hooks/use-prompt-actions/utils'
 import { upsertOptimisticSession } from '../session/hooks/use-session-actions/utils'
 
+import { joinBotChat } from './bot-browse'
 import type { ComposerScope } from './composer/scope'
 
 /**
@@ -142,13 +143,14 @@ export function listTileSessionRow(deps: {
 }
 
 interface SessionTileActionsArgs {
+  browseKey?: string
   requestGateway: GatewayRequester
   runtimeId: string
   scope: ComposerScope
   storedSessionId: string
 }
 
-export function useSessionTileActions({ requestGateway, runtimeId, scope, storedSessionId }: SessionTileActionsArgs) {
+export function useSessionTileActions({ browseKey, requestGateway, runtimeId, scope, storedSessionId }: SessionTileActionsArgs) {
   const { t } = useI18n()
   const copy = t.desktop
 
@@ -169,6 +171,26 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
     runtimeIdByStoredSessionIdRef.current.set(storedId, recoveredId)
     patchSessionTile(storedId, { error: undefined, runtimeId: recoveredId })
   }, [])
+
+  // A preview has no session to mutate. Bind only on an explicit action, updating the
+  // action refs synchronously so the first submit need not wait for React to re-render.
+  const prepare = useCallback(async () => {
+    if (!browseKey) {
+      return false
+    }
+    try {
+      const id = await joinBotChat(storedSessionId, browseKey)
+      if (storedIdRef.current !== storedSessionId || isReadOnlyRuntimeId(id)) {
+        return false
+      }
+      runtimeIdRef.current = id
+      runtimeIdByStoredSessionIdRef.current.set(storedSessionId, id)
+      return true
+    } catch (error) {
+      notifyError(error, copy.sessionOpenFailed)
+      return false
+    }
+  }, [browseKey, copy.sessionOpenFailed, storedSessionId])
 
   // Tile busy tracks the SESSION state, never the global $busy — and it must
   // read LIVE. A render-time snapshot goes stale (this hook's host doesn't
@@ -191,7 +213,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
 
   const update = useCallback(
     (updater: (state: ClientSessionState) => ClientSessionState) =>
-      sessionTileDelegate()?.updateSession(runtimeIdRef.current, updater),
+      runtimeIdRef.current ? sessionTileDelegate()?.updateSession(runtimeIdRef.current, updater) : undefined,
     []
   )
 
@@ -316,8 +338,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
     onRuntimeRecovered: bindRecoveredRuntime,
     requestGateway: requestSessionGateway,
     runtimeIdByStoredSessionIdRef,
-    // Tile ids are always bound before this hook mounts, so routed recovery is
-    // unreachable here; keep the shared submit contract explicit.
+    // submitText binds the tile before entering the shared submit pipeline.
     resumeStoredSession: () => undefined,
     selectedStoredSessionIdRef: storedIdRef,
     syncAttachmentsForSubmit,
@@ -339,6 +360,9 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
       const visibleText = rawText.trim()
       const attachments = options?.attachments ?? scope.attachments.$attachments.get()
 
+      if (!runtimeIdRef.current && !(await prepare())) {
+        return false
+      }
       listTileSession(visibleText)
 
       if (isSlashCommandText(visibleText)) {
@@ -360,7 +384,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
 
       return await submitPromptText(rawText, options)
     },
-    [copy, listTileSession, scope.attachments.$attachments, submitPromptText]
+    [copy, listTileSession, prepare, scope.attachments.$attachments, submitPromptText]
   )
 
   const cancelRun = useCallback(async () => {
@@ -677,10 +701,17 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
 
   const runReloadRef = useRef(runReload)
   runReloadRef.current = runReload
-  const reloadFromMessage = useCallback((parentId: string | null) => runReload(parentId), [runReload])
+  const reloadFromMessage = useCallback(async (parentId: string | null) => {
+    if (runtimeIdRef.current || await prepare()) {
+      return runReload(parentId)
+    }
+  }, [prepare, runReload])
 
   const restoreToMessage = useCallback(
     async (messageId: string, target?: { text?: string; userOrdinal?: number | null }) => {
+      if (!runtimeIdRef.current && !(await prepare())) {
+        return
+      }
       const sessionId = runtimeIdRef.current
       const messages = readMessages()
       const plan = planRestore(messages, messageId, target)
@@ -765,7 +796,7 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
         throw err
       }
     },
-    [applySurvivorRowIds, readMessages, readState, submitRewind, update]
+    [applySurvivorRowIds, prepare, readMessages, readState, submitRewind, update]
   )
 
   const runEdit = useCallback(
@@ -843,7 +874,11 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
 
   const runEditRef = useRef(runEdit)
   runEditRef.current = runEdit
-  const editMessage = useCallback((edited: AppendMessage) => runEdit(edited), [runEdit])
+  const editMessage = useCallback(async (edited: AppendMessage) => {
+    if (runtimeIdRef.current || await prepare()) {
+      return runEdit(edited)
+    }
+  }, [prepare, runEdit])
 
   // Branch-visibility sync (assistant-ui hides non-active branches).
   const handleThreadMessagesChange = useCallback(
@@ -859,14 +894,18 @@ export function useSessionTileActions({ requestGateway, runtimeId, scope, stored
   )
 
   const branchInNewChat = useCallback(
-    (messageId: string, historyRowId?: null | number) =>
-      sessionTileDelegate()?.branchSessionAtMessage(
+    async (messageId: string, historyRowId?: null | number) => {
+      if (!runtimeIdRef.current && !(await prepare())) {
+        return false
+      }
+      return sessionTileDelegate()?.branchSessionAtMessage(
         storedIdRef.current,
         runtimeIdRef.current,
         messageId,
         historyRowId
-      ) ?? Promise.resolve(false),
-    []
+      ) ?? Promise.resolve(false)
+    },
+    [prepare]
   )
 
   return useMemo(

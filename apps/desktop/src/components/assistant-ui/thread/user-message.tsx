@@ -30,9 +30,11 @@ import { LruCache } from '@/lib/lru-cache'
 import { $touchPointer, isTouchInteraction } from '@/lib/touch-interaction'
 import { cn } from '@/lib/utils'
 import { $gateway } from '@/store/gateway'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { togglePromptPinned, usePromptPinActive } from '@/store/prompt-pin'
 import { usePortalShell } from '@/store/shell-variant'
 import { notifyThreadEditOpen } from '@/store/thread-scroll'
+import { $showToolActivity } from '@/store/tool-activity'
 import { isSecondaryWindow, isWatchWindow } from '@/store/windows'
 
 /** True when the user has a live text highlight (drag-select / triple-click). */
@@ -112,6 +114,12 @@ export const StopGlyph = <StopFilled aria-hidden className="size-3.5 -translate-
 // a user bubble.
 export const AGENT_MESSAGE_RE =
   /^(?:Message from (?:🤖\s*)?([^:\n(]{1,64}?)(?:\s*\(@([a-z0-9][a-z0-9_-]{0,63})(?:@[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?\))?:\s*|\[Message from agent '([^']{1,64})'\]\s*)([\s\S]*)$/u
+
+// Scheduled cronjob delivery injected into Bot Chat by cron/scheduler_delivery.py.
+// Not a human-authored prompt: hidden in personal-assistant view (tool_progress off
+// or Simple mode) so scheduled briefings appear cleanly from the assistant, and
+// rendered as a compact notice in developer view.
+export const CRONJOB_DELIVERY_RE = /^\[Cronjob "([^"\n]+)" output — scheduled job, not the user\.[^\]]*\]/u
 
 // sender handle -> avatar data URL. Module-level so a chat full of notices
 // from one bot resolves once. Bounded LRU: handles are parsed out of message
@@ -584,6 +592,8 @@ export const UserMessage: FC<{
   const { t } = useI18n()
   const copy = t.assistant.thread
   const touch = useStore($touchPointer)
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const showToolActivity = useStore($showToolActivity)
   const messageId = useAuiState(s => s.message.id)
   const content = useAuiState(s => s.message.content)
   const messageText = messageContentText(content)
@@ -638,6 +648,25 @@ export const UserMessage: FC<{
         data-slot="aui_user-message-root"
       >
         <ProcessNotificationNote text={messageText.trim()} />
+      </MessagePrimitive.Root>
+    )
+  }
+
+  // Scheduled cronjob delivery trigger, not a human prompt.
+  const cronMatch = CRONJOB_DELIVERY_RE.exec(messageText.trim())
+
+  if (cronMatch) {
+    if (!showsAdvancedChrome || !showToolActivity) {
+      return null
+    }
+
+    return (
+      <MessagePrimitive.Root
+        className="flex w-full min-w-0 flex-col items-stretch"
+        data-role="user"
+        data-slot="aui_user-message-root"
+      >
+        <ProcessNotificationNote text={`Scheduled job "${cronMatch[1]}"`} />
       </MessagePrimitive.Root>
     )
   }

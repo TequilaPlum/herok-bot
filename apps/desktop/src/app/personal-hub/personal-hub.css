@@ -1,0 +1,130 @@
+.portal-nav-row-icon .personal-hub-count {
+  position: absolute;
+  inset-block-start: -0.55rem;
+  inset-inline-start: 55%;
+  min-width: 1rem;
+  min-height: 1rem;
+  justify-content: center;
+  padding-inline: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.personal-hub {
+  display: flex;
+  flex-direction: column;
+  block-size: min(39rem, var(--dialog-max-h, 85dvh));
+  overflow: hidden;
+  line-height: 1.55;
+}
+
+.personal-hub > .personal-hub-tabs {
+  width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.personal-hub-tabs > button {
+  min-height: 2.125rem;
+  padding-inline: 0.125rem;
+  font-size: var(--portal-type-ui-size);
+}
+
+.personal-hub-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  margin: -0.25rem;
+  padding: 0.25rem;
+}
+
+.personal-hub-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.personal-hub-line > span:not([data-slot='badge']) {
+  min-width: 0;
+}
+
+.personal-hub-meta {
+  font-size: var(--portal-type-meta-size);
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.personal-hub-scroll > .personal-hub-meta {
+  margin-block: 0.5rem 1rem;
+}
+
+.personal-hub-item,
+.personal-hub-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.personal-hub-item,
+.personal-hub-scroll > .personal-hub-stack + .personal-hub-stack {
+  border-top: 1px solid var(--ui-stroke-secondary);
+  padding-block: 1rem 0.25rem;
+  margin-top: 0.75rem;
+}
+
+.personal-hub-item {
+  gap: 0.375rem;
+  user-select: text;
+}
+
+.personal-hub-item [data-slot='badge'] {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.personal-hub h3 {
+  font-weight: 600;
+}
+
+.personal-hub-item :is(p, pre) {
+  color: var(--ui-text-secondary);
+  white-space: pre-wrap;
+}
+
+.personal-hub-item summary {
+  cursor: pointer;
+  font-size: var(--portal-type-meta-size);
+}
+
+.personal-hub-item pre {
+  margin-block-start: 0.375rem;
+  padding: 0.625rem;
+  background: var(--ui-bg-tertiary);
+  font-size: var(--portal-type-meta-size);
+  border-radius: var(--portal-radius-control);
+}
+
+.personal-hub-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.personal-hub-stack label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.375rem;
+}
+
+/* Portal supplies the safe-area, viewport-height and scale rules on the dialog shell. */
+@media (max-width: 639.98px) {
+  .personal-hub {
+    flex: 1;
+    block-size: auto;
+  }
+
+  .personal-hub-tabs > button,
+  .personal-hub-line > button:not([role='switch']) {
+    min-height: var(--portal-touch-target, 2.75rem);
+  }
+}

@@ -6,6 +6,7 @@ import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 
+import { useBotMessenger } from '@/app/redesign/use-bot-messenger'
 import { agentPageHref } from '@/app/agent-settings/landing'
 import { useSessionView } from '@/app/chat/session-view'
 import { isCanonicalBotChatScope, sessionTabScope } from '@/components/chat-agent-tab'
@@ -54,7 +55,11 @@ function useChatIdentityChipInput({
   enabled,
   sessionId,
   title
-}: { enabled?: boolean; sessionId?: string; title?: string }) {
+}: {
+  enabled?: boolean
+  sessionId?: string
+  title?: string
+}) {
   const view = useSessionView()
   const storedId = useStore(view.$storedId)
   const runtimeId = useStore(view.$runtimeId)
@@ -164,9 +169,7 @@ function ChatIdentityChipMenu({ identity, inBand }: ChipMenuProps) {
             type="button"
           >
             <span className="chat-agent-chip-avatar" data-slot="chat-agent-chip-avatar">
-              {identity.badge ?? (
-                <AgentOrb connectionId={identity.connectionId} profile={identity.profile} size={20} />
-              )}
+              {identity.badge ?? <AgentOrb connectionId={identity.connectionId} profile={identity.profile} size={20} />}
             </span>
             {!compact && (
               <span className="chat-agent-chip-name" data-slot="chat-agent-chip-name">
@@ -221,7 +224,8 @@ export function ChatIdentityChip({
   const input = useChatIdentityChipInput({ enabled, sessionId, title })
   const band = useChatChipBandHost()
 
-  if (!portal || !input.enabled || !input.identity) {
+  const messenger = useBotMessenger()
+  if (messenger || !portal || !input.enabled || !input.identity) {
     return null
   }
 

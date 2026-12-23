@@ -92,6 +92,7 @@ describe('duplicating a bot', () => {
 
     expect(calls.find(call => call.method === 'profiles.create')?.params).toMatchObject({
       clone_from: 'researcher',
+      personal_role: true,
       name: 'researcher-2'
     })
 

@@ -9,8 +9,7 @@ import { useEffect, useState } from 'react'
 import { Zoomable } from '@/components/ui/zoomable'
 import { onThemeRepaint } from '@/hooks/use-theme-epoch'
 import { copySvgAsPng } from '@/lib/svg-image'
-import { cn } from '@/lib/utils'
-
+import { DiagramStatus } from './diagram-status'
 import { createMermaidRenderCache, createRetryableLoader, nextPaint } from './mermaid-render-cache'
 import type { RichFenceProps } from './types'
 
@@ -155,24 +154,11 @@ const renderCache = createMermaidRenderCache<DiagramTheme>({
 
     return withPalette(svg, theme.vars)
   },
-  // Defer until the source fallback has had a frame to paint, so the chunk
+  // Defer until the loading indicator has had a frame to paint, so the chunk
   // import cannot contend with first paint of the message body (#98967's seam;
   // requestIdleCallback is inert in jsdom).
   defer: nextPaint
 })
-
-function SourcePreview({ code, muted }: { code: string; muted?: boolean }) {
-  return (
-    <pre
-      className={cn(
-        'overflow-auto p-3 font-mono text-[0.7rem] leading-relaxed whitespace-pre-wrap wrap-anywhere',
-        muted ? 'text-muted-foreground/70' : 'text-foreground/90'
-      )}
-    >
-      {code}
-    </pre>
-  )
-}
 
 function svgAccessibleText(svg: string): string {
   // Pele writes accTitle/accDescr (or a diagram title) as the root's own
@@ -191,9 +177,7 @@ function svgAccessibleText(svg: string): string {
   return text.join(' — ') || 'Mermaid diagram'
 }
 
-// Lazy chunk (pulls in Pele). Renders ```mermaid fences as diagrams; shows the
-// source while the message streams (partial syntax throws) and falls back to
-// source on parse failure.
+// Streaming here means the diagram itself is still incomplete, not the surrounding prose.
 export default function MermaidRenderer({ code, streaming }: RichFenceProps) {
   const theme = useStore($diagramTheme)
   const [svg, setSvg] = useState('')
@@ -201,6 +185,8 @@ export default function MermaidRenderer({ code, streaming }: RichFenceProps) {
 
   useEffect(() => {
     if (streaming) {
+      // Warm the parser without attempting layout on partial syntax.
+      void loadPele()
       return
     }
 
@@ -231,16 +217,12 @@ export default function MermaidRenderer({ code, streaming }: RichFenceProps) {
     }
   }, [code, theme, streaming])
 
-  if (streaming) {
-    return <SourcePreview code={code} muted />
+  if (streaming || (!failed && !svg)) {
+    return <DiagramStatus />
   }
 
   if (failed) {
-    return <SourcePreview code={code} />
-  }
-
-  if (!svg) {
-    return <SourcePreview code={code} muted />
+    return <DiagramStatus failedCode={code} />
   }
 
   const imageSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`

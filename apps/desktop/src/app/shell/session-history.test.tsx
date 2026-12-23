@@ -42,6 +42,20 @@ beforeEach(() => {
 })
 
 describe('noteSessionVisit', () => {
+  it('pushes a phone chat over contacts without losing the owner or rewriting the main route', () => {
+    const navigate = vi.fn()
+    const scope = {
+      workspaceMode: 'bots' as const,
+      workspaceOwnerKey: 'local:study',
+      ownerRoute: { connectionId: 'local', profile: 'study' }
+    }
+    window.history.replaceState({ usr: { botScreen: 'contacts' } }, '', '/#/A')
+    noteSessionVisit(navigate, 'study-id', scope, { before: 'other', focused: 'tile' })
+    expect(navigate).toHaveBeenCalledWith('/A', {
+      state: { botScreen: 'chat', [SESSION_VISIT_STATE_KEY]: { sessionId: 'study-id', scope } }
+    })
+  })
+
   it('records a tab visit as a state-only entry on the live route', () => {
     const navigate = vi.fn()
     window.history.replaceState({ usr: { kept: 'yes' } }, '', '/#/B?profile=work')

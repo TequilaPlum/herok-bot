@@ -521,6 +521,10 @@ function scrubBacktickNoise(text: string): string {
 
   const danglingCodeFenceRe = /(^|\n)[ \t]*(`{3,}|~{3,})([a-z0-9][a-z0-9+#-]{0,15})[ \t]*\n([\s\S]*)$/gi
 
+  // The tail match consumes through EOF. Starting on an earlier closed block
+  // would swallow the next streaming diagram and strip its opening backticks.
+  danglingCodeFenceRe.lastIndex = protectedRanges.at(-1)?.end ?? 0
+
   while ((match = danglingCodeFenceRe.exec(text)) !== null) {
     const start = match.index + match[1].length
     const marker = match[2] || '```'

@@ -43,9 +43,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { runtimeTranslations, useI18n } from '@/i18n'
 import type { ChatMessage } from '@/lib/chat-messages'
 import { NEW_SESSION_TITLE, sessionTitle } from '@/lib/chat-runtime'
+import { refreshBrowsingBot } from '@/store/bot-browse'
 import { createComposerAttachmentScope, draftTitleFor, takeSessionDraft } from '@/store/composer'
 import { $gatewaySwitching } from '@/store/gateway-switch'
 import { $pinnedSessionIds, pinSession, unpinSession } from '@/store/layout'
+import { notifyError } from '@/store/notifications'
 import { $activeGatewayProfile, $gatewaySwapTarget, $profiles } from '@/store/profile'
 import { $projectTree } from '@/store/projects'
 import { sessionAwaitingInput } from '@/store/prompts'
@@ -78,6 +80,7 @@ import {
 import { $portalShell, usePortalShell } from '@/store/shell-variant'
 import type { SessionInfo } from '@/types/hermes'
 
+import { joinBotChat, useBotBrowse } from './bot-browse'
 import type { SessionDragPayload } from './composer/inline-refs'
 import { type ComposerScope, ComposerScopeProvider } from './composer/scope'
 import { transcribeVoiceClip } from './composer/transcribe-voice-clip'
@@ -194,7 +197,7 @@ export function shouldResumeSessionTile(opts: {
 
 /** The tile's SessionView: the same atom shape the primary chat renders
  *  from, computed from this session's slice of `$sessionStates`. */
-function buildTileView(storedSessionId: string): SessionView {
+function buildTileView(storedSessionId: string, page: ReturnType<typeof useBotBrowse>): SessionView {
   const $runtimeId = computed(
     $sessionTiles,
     tiles => tiles.find(t => t.storedSessionId === storedSessionId)?.runtimeId ?? null
@@ -204,10 +207,13 @@ function buildTileView(storedSessionId: string): SessionView {
     runtimeId ? states[runtimeId] : undefined
   )
 
-  const $messages = computed($state, state => state?.messages ?? NO_MESSAGES)
+  const $messages = page
+    ? computed([$state, page.messages], (state, preview) => state?.messages ?? preview)
+    : computed($state, state => state?.messages ?? NO_MESSAGES)
 
   return {
     kind: 'tile',
+    ...(page ? { prependStoredPage: (messages: ChatMessage[]) => page.messages.set(messages) } : {}),
     $awaitingResponse: computed($state, state => Boolean(state?.awaitingResponse)),
     $busy: computed($state, state => Boolean(state?.busy)),
     $cwd: computed($state, state => state?.cwd ?? ''),
@@ -250,10 +256,12 @@ export function toggleTilePin(storedSessionId: string): void {
 }
 
 function TileChat({
+  browseKey,
   runtimeId,
   storedSessionId,
   view
 }: {
+  browseKey?: string
   runtimeId: string
   storedSessionId: string
   view: SessionView
@@ -282,12 +290,26 @@ function TileChat({
     [ownerRoute, requestGateway]
   )
 
-  const { selectModel } = useModelControls({
+  const { selectModel: applyModel } = useModelControls({
     cacheOwnerConnectionId: ownerRoute?.connectionId || undefined,
     cacheProfile: ownerRoute?.targetProfile || ownerRoute?.profile || undefined,
     queryClient,
     requestGateway: requestTileGateway
   })
+
+  const { t } = useI18n()
+  const selectModel = useCallback<typeof applyModel>(async selection => {
+    if (runtimeId || !browseKey) {
+      return applyModel(selection)
+    }
+    try {
+      const sessionId = await joinBotChat(storedSessionId, browseKey)
+      return applyModel({ ...selection, sessionId })
+    } catch (error) {
+      notifyError(error, t.desktop.sessionOpenFailed)
+      return false
+    }
+  }, [applyModel, browseKey, runtimeId, storedSessionId, t])
 
   const activeGatewayProfile = useStore($activeGatewayProfile)
   const cwd = useStore(view.$cwd)
@@ -319,7 +341,7 @@ function TileChat({
   // Tile actions must keep the persisted owner route. The ambient gateway hook
   // follows foreground focus and can point at another backend during restore or
   // reconnect, which turns a recoverable stale runtime into "session not found".
-  const actions = useSessionTileActions({ requestGateway: requestTileGateway, runtimeId, scope, storedSessionId })
+  const actions = useSessionTileActions({ browseKey, requestGateway: requestTileGateway, runtimeId, scope, storedSessionId })
 
   // The same attach/pick/paste/drop pipeline the primary composer uses,
   // pointed at this tile's chips + session.
@@ -453,6 +475,8 @@ function TileChat({
   )
 }
 
+const $noBrowse = atom<'loading' | 'ready' | 'error'>('ready')
+
 export function SessionTilePane({ storedSessionId }: { storedSessionId: string }) {
   const { t } = useI18n()
   const portal = usePortalShell()
@@ -463,7 +487,9 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
   const gatewayOpen = useStore($gatewayState) === 'open'
   const delegateRevision = useStore($sessionTileDelegateRevision)
   const resumingRef = useRef(false)
-  const view = useMemo(() => buildTileView(storedSessionId), [storedSessionId])
+  const page = useBotBrowse(tile, gatewayOpen, delegateRevision)
+  const pageStatus = useStore(page?.status ?? $noBrowse)
+  const view = useMemo(() => buildTileView(storedSessionId, page), [storedSessionId, page])
   // Same quiet window as the primary thread: a warm tile resume usually lands
   // before the timer, so it never flashes the loader (HADESK-620).
   const showSessionSpinner = useDelayedLoading(!runtimeId)
@@ -524,7 +550,7 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
   // eslint-disable-next-line hermes-desktop/no-atom-mirrored-ref -- legitimate non-atom ref write (see eslint rule comment)
   useEffect(() => {
     if (
-      !shouldResumeSessionTile({
+      page || !shouldResumeSessionTile({
         gatewayOpen,
         removalPending: isSessionRemovalPending(storedSessionId),
         resuming: resumingRef.current,
@@ -578,7 +604,7 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
       .finally(() => {
         resumingRef.current = false
       })
-  }, [delegateRevision, gatewayOpen, ownerRoute, runtimeId, storedSessionId, tile?.error])
+  }, [delegateRevision, gatewayOpen, ownerRoute, page, runtimeId, storedSessionId, tile?.error])
 
   // The gateway (re)opening invalidates any latched error — it likely came
   // from a not-yet-open gateway or the previous connection. Clearing it
@@ -608,11 +634,39 @@ export function SessionTilePane({ storedSessionId }: { storedSessionId: string }
     )
   }
 
+  if (page) {
+    return (
+      <div className="relative h-full min-h-0" data-slot={runtimeId ? 'bot-live' : 'bot-browse'}>
+        <TileChat browseKey={page.key} runtimeId={runtimeId ?? ''} storedSessionId={storedSessionId} view={view} />
+        {!runtimeId && !hasMessages && pageStatus === 'loading' && showSessionSpinner && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center"><CenteredThreadSpinner /></div>
+        )}
+        {!runtimeId && pageStatus === 'error' && (
+          <div className="absolute inset-x-0 top-12 z-10 flex justify-center" role="alert">
+            <Button onClick={() => refreshBrowsingBot(tile)} size="sm" variant="outline">
+              {t.desktop.sessionOpenFailed} · {t.common.retry}
+            </Button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   if (!runtimeId) {
-    // The SAME session loader the primary thread shows (Thread's
-    // loading === 'session' branch) — one loading language everywhere, after
-    // the same quiet window.
-    return <div className="relative h-full">{showSessionSpinner && <CenteredThreadSpinner />}</div>
+    // Keep the chat surface ground steady (with the agent/session caption)
+    // instead of flashing an unstyled empty pane while the fast resume settles.
+    const caption = tileCaption(storedSessionId)
+
+    return (
+      <div className="relative flex h-full flex-col bg-(--ui-chat-surface-background)" data-slot="session-tile-loading">
+        {showSessionSpinner && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2">
+            <CenteredThreadSpinner />
+            {caption ? <span className="mt-12 text-xs text-(--ui-text-tertiary)">{caption}</span> : null}
+          </div>
+        )}
+      </div>
+    )
   }
 
   return <TileChat runtimeId={runtimeId} storedSessionId={storedSessionId} view={view} />

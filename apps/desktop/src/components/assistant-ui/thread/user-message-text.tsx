@@ -3,6 +3,7 @@ import { Fragment, useMemo } from 'react'
 
 import { DirectiveContent } from '@/components/assistant-ui/directive-content'
 import { referenceRe } from '@/components/assistant-ui/reference-kinds'
+import { CornerDownRight } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { useForcedTextDirection } from '@/store/text-direction'
 
@@ -119,11 +120,62 @@ interface UserMessageTextProps {
   className?: string
 }
 
+/** Split a leading Markdown blockquote (`> ...`) from the user's reply body so
+ *  quoted replies paint as a compact reply chip instead of raw `> ` lines. */
+function splitLeadingQuote(text: string): { body: string; quote: string | null } {
+  if (!text.startsWith('>')) {
+    return { body: text, quote: null }
+  }
+
+  const lines = text.split('\n')
+  let end = 0
+
+  while (end < lines.length && /^>(?: ?|$)/.test(lines[end])) {
+    end += 1
+  }
+
+  if (end === 0) {
+    return { body: text, quote: null }
+  }
+
+  const quoteText = lines
+    .slice(0, end)
+    .map(line => line.replace(/^> ?/, ''))
+    .join('\n')
+    .trim()
+
+  if (!quoteText) {
+    return { body: text, quote: null }
+  }
+
+  let bodyStart = end
+
+  while (bodyStart < lines.length && lines[bodyStart].trim() === '') {
+    bodyStart += 1
+  }
+
+  return { body: lines.slice(bodyStart).join('\n'), quote: quoteText }
+}
+
 export const UserMessageText: FC<UserMessageTextProps> = ({ className, text }) => {
-  const top = useMemo(() => splitFences(text), [text])
+  const { body, quote } = useMemo(() => splitLeadingQuote(text), [text])
+  const top = useMemo(() => splitFences(body), [body])
 
   return (
     <span className={cn('block', className)} data-slot="aui_user-message-text">
+      {quote && (
+        <span
+          className={cn(
+            'flex items-start gap-1.5 rounded-lg border-l-2 border-(--ui-accent) bg-[color-mix(in_srgb,currentColor_6%,transparent)] px-2.5 py-1.5 text-[0.84em] leading-snug text-(--ui-text-secondary)',
+            body && 'mb-2'
+          )}
+          data-slot="aui_user-quote-block"
+          title={quote}
+        >
+          <CornerDownRight aria-hidden className="mt-0.5 size-3.5 shrink-0 text-(--ui-accent)" />
+          <span className="line-clamp-3 min-w-0 flex-1 whitespace-pre-line wrap-anywhere">{quote}</span>
+        </span>
+      )}
       {top.map((segment, segmentIndex) => {
         if (segment.kind === 'fence') {
           return (

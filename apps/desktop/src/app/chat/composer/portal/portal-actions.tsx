@@ -1,11 +1,15 @@
+import { useStore } from '@nanostores/react'
+
+import { useSimpleProgressCopy } from '@/components/assistant-ui/thread/simple-progress-copy'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Tip, TipKeybindLabel } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { hostHas } from '@/lib/host-capabilities'
-import { AudioLines, iconSize, Layers3, Square } from '@/lib/icons'
+import { AudioLines, CornerDownRight, iconSize, Layers3, Square } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { recordAction } from '@/store/desktop-metrics'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 
 import { GHOST_ICON_BTN, PRIMARY_ICON_BTN } from '../control-classes'
 import { useVoiceLivePrewarm } from '../hooks/use-voice-live-prewarm'
@@ -53,15 +57,18 @@ export function PortalPrimaryActions({
 }: PortalPrimaryActionsProps) {
   const { t } = useI18n()
   const c = t.composer
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const simpleCopy = useSimpleProgressCopy()
+  const steerLabel = showsAdvancedChrome ? c.steer : simpleCopy.adjustNow
   // Mint the live engine's session grant while the user reaches for Talk.
   const prewarmVoice = useVoiceLivePrewarm(!disabled && !busy)
 
   return (
     <>
       {busy && canSteer && onSteer && (
-        <Tip delayDuration={PORTAL_TIP_DELAY} hoverable label={c.steer} placement="control">
+        <Tip delayDuration={PORTAL_TIP_DELAY} hoverable label={steerLabel} placement="control">
           <Button
-            aria-label={c.steer}
+            aria-label={steerLabel}
             className={GHOST_ICON_BTN}
             disabled={disabled}
             onClick={onSteer}
@@ -69,7 +76,11 @@ export function PortalPrimaryActions({
             type="button"
             variant="ghost"
           >
-            <Codicon name="debug-step-over" size="0.875rem" />
+            {showsAdvancedChrome ? (
+              <Codicon name="debug-step-over" size="0.875rem" />
+            ) : (
+              <CornerDownRight className={iconSize.sm} />
+            )}
           </Button>
         </Tip>
       )}

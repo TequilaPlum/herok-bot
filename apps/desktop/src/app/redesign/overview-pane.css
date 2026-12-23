@@ -750,3 +750,54 @@
     -webkit-text-fill-color: currentColor;
   }
 }
+
+/* A narrow chat inspector leaves room for the files and links people open it for. */
+.portal-overview[data-web-chat] {
+  padding-block-start: 1.125rem;
+
+  & .portal-overview-inner {
+    margin-block: 0;
+    gap: 1.125rem;
+  }
+  & .portal-overview-agent {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+    text-align: start;
+  }
+  & .portal-overview-orb {
+    grid-row: span 2;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  & .portal-overview-name {
+    font: 600 1.0625rem/1.35 var(--portal-font-body);
+    letter-spacing: normal;
+  }
+  & .portal-overview-status {
+    margin: 0;
+  }
+}
+
+.portal-overview-idle-screen {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: calc(-1 * var(--overview-inset));
+  padding: 0.75rem var(--overview-inset);
+  border: 0;
+  border-radius: var(--portal-radius-settings-card);
+  background: var(--portal-surface-card);
+  color: var(--portal-text-primary);
+  font: inherit;
+  font-size: var(--overview-section-size);
+  cursor: pointer;
+
+  & .portal-overview-screen-caption {
+    margin: 0 0 0 auto;
+  }
+  &:is(:hover, :focus-visible) {
+    color: var(--portal-text-brand);
+    outline: 1px solid var(--portal-stroke-strong);
+  }
+}

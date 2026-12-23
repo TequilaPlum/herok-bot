@@ -1,6 +1,6 @@
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { useStore } from '@nanostores/react'
-import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FC, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useSessionView } from '@/app/chat/session-view'
 import { usePaneVisible } from '@/components/pane-shell/pane-visibility'
@@ -286,12 +286,14 @@ const ActiveThreadTimeline: FC = () => {
       frame = 0
 
       if (viewport.dataset.following === 'true' && !history.isHistorical) {
-        setActiveIndex(Math.max(0, railEntries.length - 1))
+        const tailIndex = Math.max(0, railEntries.length - 1)
+        startTransition(() => setActiveIndex(prev => (prev === tailIndex ? prev : tailIndex)))
 
         return
       }
 
-      setActiveIndex(position.read())
+      const nextIndex = position.read()
+      startTransition(() => setActiveIndex(prev => (prev === nextIndex ? prev : nextIndex)))
     }
 
     const schedule = () => {
@@ -346,7 +348,10 @@ const ActiveThreadTimeline: FC = () => {
     let timer = 0
 
     const reveal = () => {
-      rail.dataset.scrolling = ''
+      if (rail.dataset.scrolling === undefined) {
+        rail.dataset.scrolling = ''
+      }
+
       window.clearTimeout(timer)
       timer = window.setTimeout(() => delete rail.dataset.scrolling, SCROLL_REVEAL_MS)
     }

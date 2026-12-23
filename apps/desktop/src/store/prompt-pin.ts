@@ -5,15 +5,16 @@ import { type Codec, persistentAtom } from '@/lib/persisted'
 
 import { $portalShell } from './shell-variant'
 
-// Only an explicit 'false' unpins: a missing or foreign value keeps the default (pinned).
-const pinnedCodec: Codec<boolean> = { decode: raw => raw !== 'false', encode: value => String(value) }
+// Only an explicit 'true' pins: default unpinned so scrolling stays on the browser's
+// compositor path without per-frame clip-path rasterization.
+const pinnedCodec: Codec<boolean> = { decode: raw => raw === 'true', encode: value => String(value) }
 
-/** Whether a prompt pins to the top of the transcript while its reply scrolls under it. On by
- *  default. The prompt's own pin button (thread/user-message.tsx) flips it. Stored in this
- *  renderer's localStorage, so it is per app/browser origin: not a machine-wide UI preference
- *  (`lib/ui-preferences/keys.ts` does not list it), so unpinning on a phone leaves the desktop
- *  app's prompts pinned, and not per Hermes profile. */
-export const $promptPinned = persistentAtom('hermes.desktop.promptPinned', true, pinnedCodec)
+/** Whether a prompt pins to the top of the transcript while its reply scrolls under it. Off by
+ *  default for smooth compositor scrolling. The prompt's own pin button (thread/user-message.tsx)
+ *  flips it. Stored in this renderer's localStorage, so it is per app/browser origin: not a
+ *  machine-wide UI preference (`lib/ui-preferences/keys.ts` does not list it), so pinning on one
+ *  device leaves other devices unchanged, and not per Hermes profile. */
+export const $promptPinned = persistentAtom('hermes.desktop.promptPinned', false, pinnedCodec)
 
 /** What the transcript obeys. The button lives in the redesigned shell, so the classic shell keeps
  *  its pinned prompt whatever was chosen there. Unpinned, the prompt is not sticky, its clamp lifts

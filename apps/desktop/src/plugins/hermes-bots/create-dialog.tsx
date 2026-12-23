@@ -887,6 +887,7 @@ export function CreateAgentDialog({ open, onClose, onConfigureModel, roster }: C
     const flight = singleFlight(flightRef, async () => {
       const created = await requestForTarget<ProfilesCreateResult>('profiles.create', {
         name: slug,
+        personal_role: true,
         description: descriptionText,
         // Clone sources are profiles of the TARGET backend. The picker's
         // roster is the local one, so a remote create always starts from the

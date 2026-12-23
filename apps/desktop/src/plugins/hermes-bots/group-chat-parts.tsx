@@ -299,9 +299,6 @@ export function GroupMentionInput({ handleFor, members, onChange, onSubmitDraft,
       ) : null}
       <Textarea
         {...inputProps}
-        // Input whose form submitted on every Enter — newlines were
-        // impossible. Enter (no Shift) still submits via onSubmitDraft;
-        // Shift+Enter falls through to the textarea's native newline.
         // Grow with wrapped text/newlines so long briefs stay reviewable
         // (#95300), then scroll internally before the composer takes over
         // the room — same field-sizing idiom as the Kanban drawer.
@@ -309,6 +306,7 @@ export function GroupMentionInput({ handleFor, members, onChange, onSubmitDraft,
           'field-sizing-content max-h-[min(50vh,24rem)] min-h-9 resize-none overflow-y-auto',
           inputProps.className
         )}
+        enterKeyHint="enter"
         onBlur={() => setToken(null)}
         onChange={event => {
           onChange(event.target.value)
@@ -322,6 +320,15 @@ export function GroupMentionInput({ handleFor, members, onChange, onSubmitDraft,
           // covers Chromium; keyCode 229 covers macOS Chinese IMEs that fire
           // Enter after compositionend with isComposing already false.
           if (event.nativeEvent?.isComposing || event.keyCode === 229) {
+            return
+          }
+
+          // Match the browser composer without importing renderer internals into the plugin.
+          if (
+            event.key === 'Enter' &&
+            document.documentElement.dataset.hermesDesktopHost === 'browser' &&
+            window.matchMedia?.('(hover: none), (pointer: coarse)').matches
+          ) {
             return
           }
 

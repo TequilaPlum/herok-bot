@@ -1,5 +1,7 @@
 import { QUESTION_CARD_TOOLS } from '@/lib/chat-messages'
-import { isSilentTool } from '@/lib/tool-render-class'
+import { isCardTool, isFileEditTool, isSilentTool } from '@/lib/tool-render-class'
+
+import type { SimpleProgressCopy, SimpleToolStage } from './simple-progress-copy'
 
 /**
  * Seconds of silence before an unnamed wait earns a row of its own.
@@ -39,7 +41,11 @@ const isQuestionCard = (part: ActivityPart): boolean =>
  * signature without it reads a finished tool call as more of the same silence
  * and dates the gap after it from whenever the call started.
  */
-export function activitySignature(content: readonly ActivityPart[], reasoningShown = true): string {
+export function activitySignature(
+  content: readonly ActivityPart[],
+  reasoningShown = true,
+  showToolActivity = true
+): string {
   let parts = 0
   let textLength = 0
   let settledTools = 0
@@ -48,6 +54,12 @@ export function activitySignature(content: readonly ActivityPart[], reasoningSho
     // Reasoning the transcript does not draw (the guided chat, or the user
     // turned it off) is the model thinking in silence, not progress on screen.
     if (!reasoningShown && part.type === 'reasoning') {
+      continue
+    }
+
+    // With display.tool_progress off, ordinary tool calls render nothing on
+    // screen — only card tools (clarify, image_generate, etc.) draw a surface.
+    if (!showToolActivity && part.type === 'tool-call' && !isCardTool(part.toolName ?? '')) {
       continue
     }
 
@@ -72,12 +84,78 @@ export function activitySignature(content: readonly ActivityPart[], reasoningSho
  * spinner under it would count the same seconds twice. Silent tools don't:
  * `todo` is hoisted to its own panel and a reaction's UI is the emoji landing
  * on the bubble, so neither leaves anything on screen to time — a wait on one
- * of those is as unnarrated as a wait on nothing at all.
+ * of those is as unnarrated as a wait on nothing at all. When
+ * `display.tool_progress` is off (`showToolActivity === false`), ordinary tool
+ * rows render nothing too, so ONLY card tools still narrate their own wait.
  */
-export function toolNarratesWait(content: readonly ActivityPart[]): boolean {
+export function toolNarratesWait(content: readonly ActivityPart[], showToolActivity = true): boolean {
   return content.some(
-    part => part.type === 'tool-call' && !settled(part) && !isSilentTool(part.toolName ?? '') && !isQuestionCard(part)
+    part =>
+      part.type === 'tool-call' &&
+      !settled(part) &&
+      !isSilentTool(part.toolName ?? '') &&
+      !isQuestionCard(part) &&
+      (showToolActivity || isCardTool(part.toolName ?? ''))
   )
+}
+
+/** Map a tool name to a calm, plain-language task stage for Simple mode and
+ *  hidden-tool progress (when display.tool_progress is off). */
+export function simpleToolStage(toolName: string): SimpleToolStage {
+  if (isFileEditTool(toolName)) {
+    return 'preparingFiles'
+  }
+
+  if (toolName === 'read_file' || toolName === 'list_files' || toolName === 'search_files') {
+    return 'checkingFiles'
+  }
+
+  if (
+    toolName === 'web_search' ||
+    toolName === 'web_extract' ||
+    toolName === 'session_search_recall' ||
+    toolName.startsWith('browser_')
+  ) {
+    return 'searchingInfo'
+  }
+
+  if (toolName === 'vision_analyze') {
+    return 'viewingImage'
+  }
+
+  if (toolName === 'delegate_task') {
+    return 'coordinating'
+  }
+
+  return 'working'
+}
+
+/** When ordinary tool rows are hidden (`display.tool_progress: off`), identify
+ *  the active in-flight tool's natural task stage so the turn status line still
+ *  reports honest progress instead of falling silent. */
+export function activeHiddenToolStage(
+  content: readonly ActivityPart[],
+  showToolActivity = true
+): SimpleToolStage | null {
+  if (showToolActivity) {
+    return null
+  }
+
+  for (let i = content.length - 1; i >= 0; i -= 1) {
+    const part = content[i]
+
+    if (
+      part.type === 'tool-call' &&
+      !settled(part) &&
+      !isSilentTool(part.toolName ?? '') &&
+      !isQuestionCard(part) &&
+      !isCardTool(part.toolName ?? '')
+    ) {
+      return simpleToolStage(part.toolName ?? '')
+    }
+  }
+
+  return null
 }
 
 /** Seconds before initial TTFT clarifies that we are waiting for the first token. */
@@ -126,14 +204,17 @@ export function lastPartIsSettledTool(content: readonly ActivityPart[]): boolean
 }
 
 /** Truthful status copy for an unnamed turn wait — derived strictly from elapsed time,
- *  session model, and what the transcript has produced so far. */
+ *  session model, and what the transcript has produced so far. When `simpleCopy` is
+ *  supplied (Simple mode), avoids raw model slugs and developer jargon ("first token",
+ *  "tool output") while keeping truthful phase pacing. */
 export function resolveWaitStatus(opts: {
   copy: WaitStatusCopy
   elapsed: number
   kind: WaitPhaseKind
   modelName: string
+  simpleCopy?: null | SimpleProgressCopy
 }): { label: string; prolonged: boolean } {
-  const { copy, elapsed, kind, modelName } = opts
+  const { copy, elapsed, kind, modelName, simpleCopy } = opts
   const prolonged = elapsed >= LONG_WAIT_S
 
   if (kind === 'hidden-thinking') {
@@ -141,6 +222,25 @@ export function resolveWaitStatus(opts: {
       label: elapsed >= SUSTAINED_WAIT_S ? copy.stillThinking : copy.thinking,
       prolonged
     }
+  }
+
+  if (simpleCopy) {
+    if (prolonged) {
+      return { label: simpleCopy.stillWorking, prolonged: true }
+    }
+
+    if (kind === 'ttft') {
+      return {
+        label: elapsed >= SUSTAINED_WAIT_S ? simpleCopy.stillWorking : simpleCopy.preparing,
+        prolonged: false
+      }
+    }
+
+    if (kind === 'after-tool' && elapsed < SUSTAINED_WAIT_S) {
+      return { label: simpleCopy.organizing, prolonged: false }
+    }
+
+    return { label: simpleCopy.continuing, prolonged: false }
   }
 
   if (prolonged) {

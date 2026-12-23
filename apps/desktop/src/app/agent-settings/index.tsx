@@ -277,16 +277,23 @@ function AgentSettingsContent({
   useEffect(() => rememberViewedAgent(owner), [owner])
 
   function openChat() {
-    // Dismiss the management route before the canonical opener owns navigation.
-    props.onClose()
-    void openRosterBot({
-      name: owner.profile,
-      connectionId,
-      connectionLabel: gateway,
-      targetProfile: agentBackendProfile(owner, roster) ?? owner.profile,
-      sourceScoped: true
+    // Open the target bot tab BEFORE dismissing this management overlay so the
+    // center pane never flashes an unrelated underlying chat while the bot wakes.
+    void openRosterBot(
+      {
+        name: owner.profile,
+        connectionId,
+        connectionLabel: gateway,
+        targetProfile: agentBackendProfile(owner, roster) ?? owner.profile,
+        sourceScoped: true
+      },
+      { intent: 'tab' }
+    ).then(opened => {
+      if (opened) {
+        props.onClose()
+        requestComposerFocus()
+      }
     })
-    requestComposerFocus()
   }
 
   const agentName = settingsScopeLabel(profile ?? { name: owner.profile })

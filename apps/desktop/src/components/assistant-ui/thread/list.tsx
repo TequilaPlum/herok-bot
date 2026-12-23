@@ -24,8 +24,10 @@ import {
 } from 'use-stick-to-bottom'
 
 import { useComposerSurfaceId } from '@/app/chat/composer/scope'
+import { $widthClass } from '@/app/redesign/breakpoints'
 import { usePaneLifecycle, usePaneVisible } from '@/components/pane-shell/pane-visibility'
 import { useI18n } from '@/i18n'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import { messagePaintWeight } from '@/lib/render-weight'
 import { cn } from '@/lib/utils'
 import { usePortalShell } from '@/store/shell-variant'
@@ -135,8 +137,13 @@ const FIRST_PAINT_BUDGET = 8
 // live tail while hidden; revealing it resumes stepped backfill.
 export const HIDDEN_TRANSCRIPT_RENDER_BUDGET = 40
 
-export const transcriptPaneBudget = (mountedPanes: number, hidden: boolean): number =>
-  hidden ? HIDDEN_TRANSCRIPT_RENDER_BUDGET : Math.ceil(RENDER_BUDGET / Math.max(1, mountedPanes))
+// A phone shows one pane. Keep its automatic backfill small, especially for
+// short Markdown tables whose DOM cost far exceeds their character count.
+// Scrolling up, explicit paging and reading-position restoration still grow it.
+export const transcriptPaneBudget = (mountedPanes: number, hidden: boolean, phone = false): number => {
+  if (phone) return hidden ? FIRST_PAINT_BUDGET : 24
+  return hidden ? HIDDEN_TRANSCRIPT_RENDER_BUDGET : Math.ceil(RENDER_BUDGET / Math.max(1, mountedPanes))
+}
 
 // "Show earlier" raises renderBudget ABOVE paneBudget (one pane page per click).
 // The render-phase cap must only snap a hot-hidden pane down to its retention
@@ -399,15 +406,21 @@ export function firstVisibleGroupIndex(
 // 40 units ≈ the 1-2 turns a viewport shows after scroll-to-bottom, doubled so
 // a turn that grows mid-stream doesn't fall out of the tail as it settles.
 // This is the virtualization exemption, not the synchronous remount budget.
-export const LIVE_TAIL_PARTS = 40
+export const LIVE_TAIL_PARTS = 50
 // Floor: always exempt at least this many turns regardless of weight, so a
 // transcript of very heavy turns still keeps the streaming one unvirtualized.
 export const LIVE_TAIL_MIN_GROUPS = 2
-// Ceiling: never exempt more than this many turns, however light they are. On a
-// long transcript of tiny turns a weight-only budget would walk back further
-// than the old turn-count tail did and virtualize LESS — this keeps the new
-// policy a strict improvement on every shape.
+// Ceiling: never exempt more than this many turns, however light they are.
 export const LIVE_TAIL_MAX_GROUPS = 6
+
+// Cap one Show-earlier DOM page so synchronous prepend commits stay well under
+// a long-task jank spike when paging through long transcripts.
+const SHOW_EARLIER_MAX_STEP = 240
+
+// Rough block-size estimate (px) per paint-weight unit so content-visibility:auto
+// placeholders stay closer to real turn heights and jump less on upward scroll.
+const estimateGroupIntrinsicPx = (weight: number): number =>
+  Math.max(120, Math.min(1400, Math.round(Math.max(1, weight) * 36)))
 
 /**
  * Index of the newest group that still virtualizes — everything at or after it
@@ -482,6 +495,11 @@ interface TurnRowProps {
 // size hasn't been remembered yet snaps it to a stale height when it scrolls
 // off, drifting stick-to-bottom up over old turns. See liveTailStart.
 const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized }: TurnRowProps) {
+  const intrinsicStyle = useMemo<CSSProperties>(
+    () => ({ containIntrinsicBlockSize: `auto ${estimateGroupIntrinsicPx(group.weight)}px` }),
+    [group.weight]
+  )
+
   return (
     <div
       className={cn(
@@ -489,6 +507,7 @@ const TurnRow = memo(function TurnRow({ components, group, resetKey, virtualized
         virtualized && '[content-visibility:auto]'
       )}
       data-slot="aui_message-group"
+      style={intrinsicStyle}
     >
       <MessageRenderBoundary resetKey={resetKey}>
         {group.kind === 'turn' ? (
@@ -913,7 +932,8 @@ function useTranscriptPaneBudget() {
   // screen budget; a reveal backfills older rows in bounded transition steps.
   const paneHidden = paneLifecycle === 'hot-hidden'
 
-  return { paneBudget: transcriptPaneBudget(mountedPanes, paneHidden), paneHidden, paneVisible }
+  const phone = useStore($widthClass) === 'compact' && isBrowserHostedDesktop()
+  return { paneBudget: transcriptPaneBudget(mountedPanes, paneHidden, phone), paneHidden, paneVisible, phone }
 }
 
 const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
@@ -978,7 +998,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
     [scrollRef, scrollToBottom]
   )
 
-  const { paneBudget, paneHidden, paneVisible } = useTranscriptPaneBudget()
+  const { paneBudget, paneHidden, paneVisible, phone } = useTranscriptPaneBudget()
 
   const hasGroups = groups.length > 0
 
@@ -1087,7 +1107,8 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
   const rowKeys = useMemo(() => rowKeyLedger.resolve(identitySignature), [identitySignature, rowKeyLedger])
 
   const groupKeys = useMemo(() => groups.map(group => groupRowKey(group, rowKeys)), [groups, rowKeys])
-  const budgetCut = firstVisibleGroupIndex(weightedGroups, renderBudget, fullPage ? MIN_VISIBLE_GROUPS : 0, fullPage)
+  const minimumGroups = phone ? (paneHidden ? 1 : 3) : MIN_VISIBLE_GROUPS
+  const budgetCut = firstVisibleGroupIndex(weightedGroups, renderBudget, fullPage ? minimumGroups : 0, fullPage)
 
   const { growBudget, hiddenCount, pinFirstMountedRow } = useNewerPagePin({
     budgetCut,
@@ -1767,7 +1788,7 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
       void growWindow()
     } else {
       anchorBeforePrepend()
-      setRenderBudget(budget => growBudget(budget, paneBudget))
+      setRenderBudget(budget => growBudget(budget, Math.min(paneBudget, SHOW_EARLIER_MAX_STEP)))
     }
   }, [anchorBeforePrepend, growBudget, growWindow, hiddenCount, olderAvailable, paneBudget, setRenderBudget])
 
@@ -1809,19 +1830,20 @@ const ThreadMessageListInner: FC<ThreadMessageListProps> = ({
   })
 
   useLayoutEffect(() => {
-    const el = scrollRef.current
-    const restoreFromBottom = prependLandingFromBottom(
-      restoreFromBottomRef.current,
-      liveScrollStateRef.current,
-      el?.clientHeight ?? 0,
-      { settled: loadSettledRef.current, target: loadTargetRef.current }
-    )
-
     if (windowCommitRef.current === structuralSignature) {
       return
     }
 
     windowCommitRef.current = null
+    const el = scrollRef.current
+    // Only a pending prepend needs viewport geometry. Reading clientHeight
+    // on every commit also flushes layout in the other, hidden chat panes.
+    const anchor = restoreFromBottomRef.current
+    const restoreFromBottom = anchor == null
+      ? null
+      : prependLandingFromBottom(anchor, liveScrollStateRef.current, el?.clientHeight ?? 0, {
+          settled: loadSettledRef.current, target: loadTargetRef.current
+        })
 
     // Apply load intent in the commit, without spending an unchanged anchor.
     if (paneVisible && (restoreFromBottom == null || liveScrollStateRef.current.kind === 'bottom')) {

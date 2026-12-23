@@ -57,6 +57,7 @@ import { ChatDropOverlay } from './chat-drop-overlay'
 import { ChatHeader } from './chat-header'
 import { dropOverlayKind, useShowChatBar } from './chat-surface-state'
 import { ChatSwitchIndicator } from './chat-switch-indicator'
+import { SelectionQuoteOverlay } from './selection-quote'
 import { ChatBar, ChatBarFallback } from './composer'
 import { ComposerHeartField } from './composer/chat-bar-parts'
 import { FloatingComposerSurface } from './composer/floating-surface'
@@ -335,7 +336,7 @@ export function ChatRuntimeBoundary({
       // runtime that receives older pages. Growing the window then publishes
       // nothing, and the list would wait for that commit forever, ignoring
       // every later click. Report no growth; the next click retries.
-      if (!runtimeId || !storedId || !transcriptBackfillAvailable(storedId, tailProfile)) {
+      if ((!runtimeId && !view.prependStoredPage) || !storedId || !transcriptBackfillAvailable(storedId, tailProfile)) {
         return false
       }
 
@@ -359,6 +360,11 @@ export function ChatRuntimeBoundary({
 
           beforePrepend?.()
           setWindowPages(pages => pages + 1)
+          if (!runtimeId) {
+            view.prependStoredPage?.(mergeOlderTranscriptPage(current, olderPage))
+            grew = true
+            return
+          }
           sessionTileDelegate()?.updateSession(runtimeId, state => {
             const merged = mergeOlderTranscriptPage(state.messages, olderPage)
             grew = merged !== state.messages
@@ -644,7 +650,7 @@ const ChatViewContent = memo(function ChatViewContent({
     sessions.some(session => sessionMatchesStoredId(session, routedSessionId) && sessionShouldHaveTranscript(session))
   )
 
-  const loadingSession = routedSessionIsLoading({
+  const loadingSession = !(!activeSessionId && view.prependStoredPage) && routedSessionIsLoading({
     activeSessionId,
     knownHistory: routedHasHistory,
     messagesEmpty,
@@ -733,6 +739,7 @@ const ChatViewContent = memo(function ChatViewContent({
           so a tiled/background session's blocking prompt surfaces instead of
           stalling to timeout. Sessionless prompts render in the window shell. */}
       <PromptOverlays sessionId={activeSessionId} />
+      <SelectionQuoteOverlay />
 
       <ChatRuntimeBoundary
         busy={busy}

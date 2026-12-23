@@ -19,6 +19,7 @@ import { translateNow } from '@/i18n'
 import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { traceIdentityChange } from '@/lib/identity-trace'
 import { isPermanentLocalGatewayEnsureError } from '@/lib/local-gateway-ensure-failure'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import { RECONNECT_ATTEMPT_TIMEOUT_MS, SOURCE_SWITCH_DIAL_TIMEOUT_MS, withTimeout } from '@/lib/with-timeout'
 import { cloudDialFailure } from '@/store/cloud-dial-failure'
 import { assertCloudMachineAwake, cloudMachineAsleep } from '@/store/cloud-machine-sleep'
@@ -79,7 +80,7 @@ import { cancelTurnLeaseRelease, releaseTurnLeasesForScope, turnLeaseKey } from 
 import { notifyError, RECOVERY_ACTIONS } from '@/store/notifications'
 import { markNativeNotifyBaseline } from '@/store/notify-baseline'
 import { refreshServedAgent } from '@/store/served-agent-refresh'
-import { setGatewayState } from '@/store/session'
+import { $gatewayState, setGatewayState } from '@/store/session'
 import { stampSecondaryProfileOwner } from '@/store/session-event-provenance'
 export { useGatewayActivationEpoch } from '@/store/gateway-activation-epoch'
 
@@ -279,13 +280,63 @@ function traceAgentRoute(scope: string, via: string): void {
 }
 
 
+async function waitForPrimaryGatewayOpen(
+  wait: boolean,
+  signal?: AbortSignal,
+  timeoutMs = ACTIVE_GATEWAY_OPEN_WAIT_MS
+): Promise<HermesGateway | null> {
+  if (isOpen(g.primaryGateway)) {
+    return g.primaryGateway
+  }
+
+  const state = g.primaryGateway?.connectionState ?? $gatewayState.get()
+  const shouldWait = wait && (state === 'connecting' || isBrowserHostedDesktop())
+
+  if (!shouldWait || signal?.aborted) {
+    return null
+  }
+
+  return new Promise<HermesGateway | null>(resolve => {
+    let settled = false
+
+    const finish = (gateway: HermesGateway | null) => {
+      if (settled) {
+        return
+      }
+
+      settled = true
+      clearTimeout(timer)
+      clearInterval(poll)
+      offState()
+      offGateway()
+      signal?.removeEventListener('abort', onAbort)
+      resolve(gateway)
+    }
+
+    const check = () => {
+      if (isOpen(g.primaryGateway)) {
+        finish(g.primaryGateway)
+      }
+    }
+
+    const onAbort = () => finish(null)
+    const offState = $gatewayState.listen(check)
+    const offGateway = g.$gateway.listen(check)
+    const poll = setInterval(check, 60)
+    const timer = setTimeout(() => finish(isOpen(g.primaryGateway) ? g.primaryGateway : null), timeoutMs)
+    signal?.addEventListener('abort', onAbort, { once: true })
+    check()
+  })
+}
+
 async function requestOnPrimaryGateway<T>(
   method: string,
   params: Record<string, unknown>,
   timeoutMs?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  waitForOpen = false
 ): Promise<T> {
-  const gateway = g.primaryGateway
+  const gateway = await waitForPrimaryGatewayOpen(waitForOpen, signal)
 
   if (!gateway || !isOpen(gateway)) {
     throw new Error('Hermes gateway unavailable')
@@ -1049,7 +1100,13 @@ export async function requestGatewayForAgent<T>(
   if (await probePrimaryRider(connectionId, key, scope, spawnPriority)) {
     traceAgentRoute(scope, 'primary-shared')
 
-    const result = await requestOnPrimaryGateway<T>(method, { ...params, profile: key }, timeoutMs, signal)
+    const result = await requestOnPrimaryGateway<T>(
+      method,
+      { ...params, profile: key },
+      timeoutMs,
+      signal,
+      spawnPriority === 'foreground'
+    )
     g.dialFailures.delete(scope)
 
     return result
@@ -1510,7 +1567,9 @@ export async function openGatewayForAgent(
   await refreshServedAgent(connectionId, profile, spawnPriority)
 
   if (await ridesPrimaryBackend(connectionId, profile)) {
-    if (!isOpen(g.primaryGateway)) {
+    const gateway = await waitForPrimaryGatewayOpen(spawnPriority === 'foreground')
+
+    if (!gateway || !isOpen(gateway)) {
       throw new Error('Hermes gateway unavailable')
     }
 

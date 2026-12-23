@@ -512,8 +512,74 @@ export const slateTheme: DesktopTheme = {
   }
 }
 
+/** Grok Noir — obsidian dark personal-agent workspace tuned for Bot Mode & CJK readability. */
+export const grokNoirTheme: DesktopTheme = {
+  name: 'grok-noir',
+  label: 'Grok Noir',
+  description: 'Obsidian black workspace inspired by Grok Bot',
+  colors: {
+    background: '#fafafa',
+    foreground: '#0f172a',
+    card: '#ffffff',
+    cardForeground: '#0f172a',
+    muted: '#f1f5f9',
+    mutedForeground: '#64748b',
+    popover: '#ffffff',
+    popoverForeground: '#0f172a',
+    primary: '#2563eb',
+    primaryForeground: '#ffffff',
+    secondary: '#f1f5f9',
+    secondaryForeground: '#0f172a',
+    accent: '#e2e8f0',
+    accentForeground: '#0f172a',
+    border: '#e2e8f0',
+    input: '#e2e8f0',
+    ring: '#3b82f6',
+    midground: '#2563eb',
+    composerRing: '#3b82f6',
+    destructive: '#dc2626',
+    destructiveForeground: '#ffffff',
+    sidebarBackground: '#f4f4f6',
+    sidebarBorder: '#e4e4e7',
+    userBubble: '#eff6ff',
+    userBubbleBorder: '#bfdbfe'
+  },
+  darkColors: {
+    background: '#09090b',
+    foreground: '#f4f4f5',
+    card: '#121215',
+    cardForeground: '#f4f4f5',
+    muted: '#18181c',
+    mutedForeground: '#9ca3af',
+    popover: '#141418',
+    popoverForeground: '#f4f4f5',
+    primary: '#3b82f6',
+    primaryForeground: '#ffffff',
+    secondary: '#1c1d22',
+    secondaryForeground: '#e4e4e7',
+    accent: '#1f2026',
+    accentForeground: '#fafafa',
+    border: '#232329',
+    input: '#232329',
+    ring: '#3b82f6',
+    midground: '#3b82f6',
+    composerRing: '#3b82f6',
+    destructive: '#ef4444',
+    destructiveForeground: '#ffffff',
+    sidebarBackground: '#101013',
+    sidebarBorder: '#1f1f24',
+    userBubble: '#1a1b20',
+    userBubbleBorder: '#2a2c35'
+  },
+  typography: {
+    fontSans: `"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", ${SYSTEM_SANS}`,
+    fontMono: `"JetBrains Mono", ${SYSTEM_MONO}`
+  }
+}
+
 export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
   portal: portalTheme,
+  'grok-noir': grokNoirTheme,
   nous: nousTheme,
   github: githubTheme,
   catppuccin: catppuccinTheme,
@@ -532,7 +598,7 @@ export const BUILTIN_THEMES: Record<string, DesktopTheme> = {
 export const BUILTIN_THEME_LIST = Object.values(BUILTIN_THEMES)
 
 /** Skin used when nothing is persisted or the persisted name is retired. */
-export const DEFAULT_SKIN_NAME = 'nous'
+export const DEFAULT_SKIN_NAME = 'grok-noir'
 
 /** The redesigned shell's out-of-the-box skin: its Figma palette. */
 export const PORTAL_SKIN_NAME = 'portal'

@@ -12,7 +12,9 @@ import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
 import { displayPath } from '@/lib/display-path'
 import { cn } from '@/lib/utils'
+import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { openReviewForPath, revealReview } from '@/store/review'
+import { $showToolActivity } from '@/store/tool-activity'
 
 // ~5 rows. A turn that rewrites twenty files should still read as one card in
 // the transcript, not a wall the user has to scroll past to reach the composer.
@@ -29,6 +31,8 @@ const MAX_ROWS_HEIGHT = '9.375rem'
 export const ChangedFilesCard: FC<{ parts: readonly unknown[] }> = ({ parts }) => {
   const { t } = useI18n()
   const copy = t.assistant.thread
+  const showsAdvancedChrome = useStore($showsAdvancedChrome)
+  const showToolActivity = useStore($showToolActivity)
   const files = useMemo(() => deriveChangedFiles(parts), [parts])
   // Review THIS surface's repo: a tile transcript pins the pane to the tile's
   // worktree; the primary passes null (follow the active session, as before).
@@ -37,7 +41,7 @@ export const ChangedFilesCard: FC<{ parts: readonly unknown[] }> = ({ parts }) =
   const scopeCwd = view.kind === 'primary' ? null : viewCwd || null
   const composerScope = useComposerScope()
 
-  if (files.length === 0) {
+  if (!showsAdvancedChrome || !showToolActivity || files.length === 0) {
     return null
   }
 

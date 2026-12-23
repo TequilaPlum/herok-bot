@@ -149,7 +149,7 @@ export function openSession(
   navigate: OpenSessionNavigate,
   intent: OpenSessionIntent = 'in-place',
   workspaceScope: OpenSessionWorkspaceScope = { workspaceMode: 'sessions' }
-): void {
+): false | void {
   if (!storedSessionId) {
     return
   }
@@ -166,7 +166,7 @@ export function openSession(
   }
 
   if (!canOpenSessionOwner(storedSessionId, workspaceScope.ownerRoute)) {
-    return
+    return false
   }
 
   // Any explicit open/focus means the user has seen the finished-turn marker.

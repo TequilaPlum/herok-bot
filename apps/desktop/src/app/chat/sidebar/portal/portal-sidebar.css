@@ -1643,6 +1643,39 @@ button.portal-section-title:hover {
   color: var(--portal-sidebar-agent-subtitle-open);
 }
 
+/* Message rows keep the reading edge quiet: the avatar and active rule carry identity. */
+.portal-sidebar [data-slot='agent-heading']:has(.portal-agent-chat[data-preview]) {
+  --portal-sidebar-agent-texture-opacity: 0;
+  box-shadow: none;
+}
+
+.portal-sidebar [data-slot='agent-heading']:has(.portal-agent-chat[aria-current='page']) {
+  --portal-agent-card-rule: color-mix(in srgb, var(--ui-accent) 48%, transparent);
+  --portal-agent-card-fill: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+}
+
+.portal-agent-chat[data-preview] .portal-agent-subtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-family: inherit;
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+
+.portal-agent-chat[data-preview] .portal-agent-subtitle > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-agent-chat[data-preview] time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--portal-sidebar-caption);
+}
+
 /* The card's end (1250:37611): the menu, a new chat with the agent, then the disclosure. The caret
    stays at rest; the menu and the plus appear on hover or focus. */
 .portal-sidebar :is(.portal-agent-collapse, .portal-agent-new, .portal-agent-menu-trigger) {

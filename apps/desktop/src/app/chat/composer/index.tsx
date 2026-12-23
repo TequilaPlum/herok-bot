@@ -105,6 +105,14 @@ import { PortalComposerBelowCard, portalShellClass } from './portal/portal-compo
 import { PortalComposerHost } from './portal/portal-composer-host'
 import { PreparedImageRecovery } from './prepared-image-recovery'
 import { renderComposerQueueSlot, useComposerQueueScopeKey } from './queue-slot'
+import { ComposerQuoteBanner } from './quote-banner'
+import {
+  clearComposerQuote,
+  composeTextWithQuote,
+  peekComposerQuote,
+  takeComposerQuote,
+  useComposerQuote
+} from './quote-state'
 import { RestoredDraftNotice } from './restored-draft-notice'
 import {
   beginComposerComposition,
@@ -118,7 +126,7 @@ import { SendTargetHint } from './send-target-hint'
 import { ComposerStatusStack } from './status-stack'
 import { SessionStatusDrawer, StatusDrawerToggle } from './status-stack/drawer'
 import { extractClipboardImageBlobs, openDirectiveScope } from './text-utils'
-import { composerTextEntryProps, touchTapFocusHandlers } from './touch-text-entry'
+import { bindTouchReturn, composerTextEntryProps, touchTapFocusHandlers } from './touch-text-entry'
 import { ComposerTriggerPopover } from './trigger-popover'
 import type { ChatBarProps } from './types'
 import { isRedoShortcut, isUndoShortcut } from './undo-history'
@@ -441,7 +449,7 @@ export function ChatBar({
   onPickFolders,
   onPickImages,
   onRemoveAttachment,
-  onSteer,
+  onSteer: onSteerProp,
   onSteerHidden,
   onStartVoiceChat,
   onSubmit: onSubmitProp,
@@ -463,12 +471,36 @@ export function ChatBar({
     workspaceTransfer: hudWindowing?.workspaceTransfer === true
   })
 
-  // Voice-stop interception + contributed middleware wrap every send.
-  const { onSubmit, voiceStopRef } = useMiddlewareSubmit(onSubmitProp)
-
   // Which live composer this instance IS (main | tile) — its attachment set,
   // focus-bus key, and awaiting-input edge. Main scope = the legacy globals.
   const scope = useComposerScope()
+  const stagedQuote = useComposerQuote(scope.target)
+
+  const onSubmitWithQuote = useCallback<ChatBarProps['onSubmit']>(
+    (text, ...rest) => {
+      const quote = takeComposerQuote(scope.target)
+      const nextText = quote ? composeTextWithQuote(quote.text, text) : text
+
+      return onSubmitProp(nextText, ...rest)
+    },
+    [onSubmitProp, scope.target]
+  )
+
+  const onSteer = useMemo<ChatBarProps['onSteer']>(
+    () =>
+      onSteerProp
+        ? (text, ...rest) => {
+            const quote = takeComposerQuote(scope.target)
+            const nextText = quote ? composeTextWithQuote(quote.text, text) : text
+
+            return onSteerProp(nextText, ...rest)
+          }
+        : undefined,
+    [onSteerProp, scope.target]
+  )
+
+  // Voice-stop interception + contributed middleware wrap every send.
+  const { onSubmit, voiceStopRef } = useMiddlewareSubmit(onSubmitWithQuote)
   const attachments = useStore(scope.attachments.$attachments)
   const compacting = useStore(useMemo(() => sessionCompacting(sessionId ?? null), [sessionId]))
   const surfaceId = useComposerSurfaceId()
@@ -676,7 +708,7 @@ export function ChatBar({
     sessionKey: activeQueueSessionKey
   })
 
-  const hasComposerPayload = hasText || attachments.length > 0
+  const hasComposerPayload = hasText || attachments.length > 0 || Boolean(stagedQuote)
   const { cardWaiting } = useCardWaitingSubmit(sessionId ?? null, busy, hasComposerPayload)
   const replyPaused = useReplyPaused(activeQueueSessionKey, sessionId)
 
@@ -822,6 +854,17 @@ export function ChatBar({
     },
     []
   )
+
+  const bindEditor = useCallback((node: HTMLDivElement | null) => {
+    attachEditor(node)
+    if (node && touchPointer) {
+      const unbind = bindTouchReturn(node, recordUndoPoint)
+      return () => {
+        unbind()
+        attachEditor(null)
+      }
+    }
+  }, [attachEditor, recordUndoPoint, touchPointer])
 
   const handleEditorInput = (event: FormEvent<HTMLDivElement>) => {
     // During IME composition the DOM contains uncommitted preedit text
@@ -1027,7 +1070,9 @@ export function ChatBar({
     // The compositionend has fired but the keydown still carries 229, signalling
     // "this Enter is an IME commit, not a user send".  If we let it through,
     // the message fires before the committed text is fully in the DOM.
-    if (event.key === 'Enter' && event.keyCode === 229) {
+    // On the browser touch surface Return belongs to the editor, including
+    // while busy. Never submit, steer or drain a queued message from it.
+    if (event.key === 'Enter' && (touchPointer || event.keyCode === 229)) {
       return
     }
 
@@ -1318,7 +1363,8 @@ export function ChatBar({
       // would drain the queue instead of sending. submitDraft() re-syncs and
       // sends the live editor text.
       const editorText = liveComposerDraft(editorRef.current, draftRef.current)
-      const hasLivePayload = editorText.trim().length > 0 || attachments.length > 0
+      const hasLivePayload =
+        editorText.trim().length > 0 || attachments.length > 0 || Boolean(peekComposerQuote(scope.target))
 
       if (isEnterBlocked(sessionLoading, disabled, replyPaused)) {
         return
@@ -1359,6 +1405,13 @@ export function ChatBar({
       if (queueEdit) {
         event.preventDefault()
         exitQueuedEdit('cancel')
+
+        return
+      }
+
+      if (peekComposerQuote(scope.target)) {
+        event.preventDefault()
+        clearComposerQuote(scope.target)
 
         return
       }
@@ -1549,7 +1602,7 @@ export function ChatBar({
         onKeyUp={handleEditorKeyUp}
         onMouseUp={refreshTrigger}
         onPaste={handlePaste}
-        ref={attachEditor}
+        ref={bindEditor}
         role="textbox"
         suppressContentEditableWarning
       />
@@ -1778,6 +1831,12 @@ export function ChatBar({
                     syncDraftFromEditor={syncDraftFromEditor}
                     voiceActivityState={voiceActivityState}
                   />
+                  {stagedQuote && (
+                    <ComposerQuoteBanner
+                      onDismiss={() => clearComposerQuote(scope.target)}
+                      quote={stagedQuote}
+                    />
+                  )}
                   {surfaceMode.portal ? (
                     <PortalComposerHost
                       announce={announceComposer}

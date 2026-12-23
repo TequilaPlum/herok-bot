@@ -108,10 +108,18 @@ function useOpenAgent(owner: string | null) {
   return { openAgent, pending }
 }
 
-function useAgentScroll({ agents, allSessions, revealSession }: SimplifiedAgentListProps) {
+export function useAgentScroll({
+  agents,
+  allSessions,
+  revealSession
+}: Pick<SimplifiedAgentListProps, 'agents' | 'allSessions' | 'revealSession'>) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const initialScroll = useRef($sidebarAgentScroll.get())
-  const restored = useRef(false)
+  // Opening and closing the phone sheet mounts and unmounts this scroller.
+  // A fresh list already starts at zero. Reading its geometry during the
+  // sheet commit forces layout of the transcript behind it, too.
+  const restored = useRef(initialScroll.current === 0)
+  const moved = useRef(initialScroll.current !== 0)
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current
@@ -141,6 +149,7 @@ function useAgentScroll({ agents, allSessions, revealSession }: SimplifiedAgentL
     }
 
     restored.current = true
+    moved.current = true
     const viewport = scroller.getBoundingClientRect()
     const bounds = row.getBoundingClientRect()
 
@@ -183,6 +192,7 @@ function useAgentScroll({ agents, allSessions, revealSession }: SimplifiedAgentL
       if (!restored.current) {
         return
       }
+      moved.current = true
       pending = scroller.scrollTop
       if (timer !== undefined) {
         window.clearTimeout(timer)
@@ -190,7 +200,8 @@ function useAgentScroll({ agents, allSessions, revealSession }: SimplifiedAgentL
       timer = window.setTimeout(flush, 200)
     }
 
-    const takeControl = () => {
+    const takeControl = (event: Event) => {
+      if (event.type !== 'touchstart') moved.current = true
       restored.current = true
     }
     scroller.addEventListener('scroll', save, { passive: true })
@@ -199,7 +210,7 @@ function useAgentScroll({ agents, allSessions, revealSession }: SimplifiedAgentL
     scroller.addEventListener('keydown', takeControl)
 
     return () => {
-      if (restored.current && pending === null && scroller.scrollTop !== $sidebarAgentScroll.get()) {
+      if (moved.current && restored.current && pending === null && scroller.scrollTop !== $sidebarAgentScroll.get()) {
         pending = scroller.scrollTop
       }
       flush()
@@ -237,9 +248,7 @@ function NewAgentFallback({ offers, onPick }: NewAgentFallbackProps) {
   )
 
   if (offers.length === 1) {
-    return (
-      <Tip label={only.tip}>{button(only.tip, only.owner && (() => onPick(only.owner)), only.waiting)}</Tip>
-    )
+    return <Tip label={only.tip}>{button(only.tip, only.owner && (() => onPick(only.owner)), only.waiting)}</Tip>
   }
 
   return (
@@ -264,6 +273,21 @@ function NewAgentFallback({ offers, onPick }: NewAgentFallbackProps) {
 }
 
 /** Mounted only by the redesigned sidebar; hiding never changes the source roster or session stores. */
+export function BotCreateButton({ agents }: Pick<SimplifiedAgentListProps, 'agents'>) {
+  const offers = useNewAgentOffers(agents)
+  const [creating, setCreating] = useState<AgentSettingsOwner | null>(null)
+  return (
+    <>
+      {offers.length > 0 && <NewAgentFallback offers={offers} onPick={setCreating} />}
+      {creating && (
+        <Suspense fallback={null}>
+          <NewAgentDialog onClose={() => setCreating(null)} owner={creating} />
+        </Suspense>
+      )}
+    </>
+  )
+}
+
 export function SimplifiedAgentList(props: SimplifiedAgentListProps) {
   const { t } = useI18n()
   const { openAgent, pending } = useOpenAgent(props.agents.owner)

@@ -64,6 +64,99 @@ test.afterAll(async () => {
   await server?.close()
 })
 
+test('phone: Return edits the draft, and only the send button submits it', async () => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 810 } })
+
+  try {
+    await page.goto(url)
+    const editor = page.locator('[data-slot="composer-rich-input"]')
+    await expect(editor).toHaveAttribute('enterkeyhint', 'enter')
+    await page.locator('.portal-composer-attach').tap()
+    await expect(page.getByRole('menuitem', { name: 'Change model' })).toBeVisible({ timeout: 3000 })
+    await page.keyboard.press('Escape')
+    await editor.fill('第一行')
+    await editor.dispatchEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229 })
+    expect(await page.evaluate(() => document.body.dataset.submitted)).toBeUndefined()
+    await editor.press('Enter')
+    await page.keyboard.insertText('第二行')
+    await expect(editor).toHaveText(/第一行.*第二行/s, { timeout: 3000 })
+    await expect(page.locator('[data-testid="model-pill"]')).not.toBeVisible()
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({ width, height: 760 })
+      const send = page.locator('.portal-composer-send')
+      await expect(send).toBeVisible()
+      const box = (await send.boundingBox())!
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+      expect((await editor.boundingBox())!.width).toBeGreaterThan(128)
+    }
+    await expect.poll(() => editor.innerText(), { timeout: 3000 }).toContain('第一行\n第二行')
+    await page.locator('.portal-composer-send').tap()
+    await expect
+      .poll(() => page.evaluate(() => document.body.dataset.submitted), { timeout: 3000 })
+      .toBe('第一行\n第二行')
+  } finally {
+    await page.close()
+  }
+})
+
+test('touch: scroll cancels a hold; select a passage, quote it, and open image actions', async () => {
+  const page = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  const cdp = await page.context().newCDPSession(page)
+  const hold = async (selector: string, move = false) => {
+    const box = (await page.locator(selector).boundingBox())!
+    const point = { x: box.x + 10, y: box.y + 10 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+    if (move) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, y: point.y + 40 }] })
+    }
+    await page.waitForTimeout(550)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
+  try {
+    await page.goto(url)
+    const sheet = page.locator('[data-slot="sheet-content"]')
+    await hold('.aui-md', true)
+    await expect(sheet).not.toBeVisible()
+    await hold('.aui-md')
+    await expect(sheet).toBeVisible({ timeout: 3000 })
+    await sheet.getByText('Select text').tap()
+    await sheet.locator('textarea').evaluate((area: HTMLTextAreaElement) => {
+      area.focus()
+      area.setSelectionRange(2, 6)
+    })
+    await expect(sheet.getByText('Quote selection')).toBeVisible({ timeout: 3000 })
+    await sheet.getByText('Quote selection').tap()
+    const banner = page.locator('[data-slot="composer-quote-banner"]')
+    await expect(banner).toContainText('可以引用', { timeout: 3000 })
+    const editor = page.locator('[data-slot="composer-rich-input"]')
+    await expect(editor).toBeEmpty()
+    await editor.fill('解释这句话')
+    await page.locator('.portal-composer-send').tap()
+    await expect.poll(() => page.evaluate(() => document.body.dataset.submitted)).toBe('> 可以引用\n\n解释这句话')
+    await expect(banner).not.toBeVisible()
+    await hold('img[alt="Test"]')
+    await expect(sheet.getByText('Download image')).toBeVisible({ timeout: 3000 })
+    await expect(sheet.getByText('Copy image')).toBeVisible({ timeout: 3000 })
+  } finally {
+    await page.close()
+  }
+})
+
+test('desktop: bare Enter still sends', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  try {
+    await page.goto(url)
+    const editor = page.locator('[data-slot="composer-rich-input"]')
+    await editor.fill('desktop')
+    await editor.press('Enter')
+    await expect.poll(() => page.evaluate(() => document.body.dataset.submitted), { timeout: 3000 }).toBe('desktop')
+  } finally {
+    await page.close()
+  }
+})
+
 /** Vertical centres (border-box) of the single row's controls, read from the live layout. */
 function readCentres() {
   const centre = (selector: string) => {
@@ -80,7 +173,8 @@ function readCentres() {
 
   return {
     attach: centre('[data-slot="composer-leading-actions"] button'),
-    cardHeight: document.querySelector<HTMLElement>('[data-portal-composer] [data-slot="composer-surface"]')!
+    cardHeight: document
+      .querySelector<HTMLElement>('[data-portal-composer] [data-slot="composer-surface"]')!
       .getBoundingClientRect().height,
     effort: centre("[data-testid='reasoning-pill']"),
     field: centre('.portal-composer-field'),
@@ -101,10 +195,15 @@ test('single-row composer: every control shares one centre at every chat-text sc
 
   try {
     await page.goto(url)
-    await expect(page.locator('[data-portal-composer] [data-slot="composer-surface"]')).toBeVisible({ timeout: 120_000 })
+    await expect(page.locator('[data-portal-composer] [data-slot="composer-surface"]')).toBeVisible({
+      timeout: 120_000
+    })
 
     for (const scale of SCALES) {
-      await page.evaluate(value => document.documentElement.style.setProperty('--chat-text-scale-relative', String(value)), scale)
+      await page.evaluate(
+        value => document.documentElement.style.setProperty('--chat-text-scale-relative', String(value)),
+        scale
+      )
       await page.waitForTimeout(150)
 
       const m = await page.evaluate(readCentres)
@@ -119,7 +218,16 @@ test('single-row composer: every control shares one centre at every chat-text sc
       // The card stays one 54px strip: the editor's one-line box IS the 36px control lane.
       expect(m.cardHeight, label).toBeCloseTo(54, 0)
 
-      for (const [name, cy] of Object.entries({ attach: m.attach, effort: m.effort, field: m.field, mic: m.mic, model: m.model, placeholder: m.placeholder, send: m.send, toggle: m.toggle })) {
+      for (const [name, cy] of Object.entries({
+        attach: m.attach,
+        effort: m.effort,
+        field: m.field,
+        mic: m.mic,
+        model: m.model,
+        placeholder: m.placeholder,
+        send: m.send,
+        toggle: m.toggle
+      })) {
         expect(cy, `${label}: ${name} is painted`).not.toBeNull()
         expect(Math.abs(cy! - m.tools!), `${label}: ${name} shares the lane centre`).toBeLessThanOrEqual(0.5)
       }
@@ -127,7 +235,11 @@ test('single-row composer: every control shares one centre at every chat-text sc
 
     // Grown: the editor takes its own row and the card grows upward; `+` and the actions stay put.
     await page.evaluate(() => document.documentElement.style.setProperty('--chat-text-scale-relative', '1'))
-    const attachTop = () => page.locator('[data-slot="composer-leading-actions"] button').boundingBox().then(b => b!.y)
+    const attachTop = () =>
+      page
+        .locator('[data-slot="composer-leading-actions"] button')
+        .boundingBox()
+        .then(b => b!.y)
     const before = await attachTop()
 
     await page.locator('[data-slot="composer-rich-input"]').first().click()

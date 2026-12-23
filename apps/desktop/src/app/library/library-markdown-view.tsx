@@ -45,6 +45,7 @@ export function MarkdownPreviewView({
   const chat = chatOfItem(chats, item)
   const ownerConnectionId = chat?.connectionId
   const ownerProfile = chat?.profile ?? item.profile
+  const owner = itemOwner(chat) ?? (ownerProfile ? { profile: ownerProfile } : undefined)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const [mode, setMode] = useState<MarkdownViewMode>('rendered')
   const [reloadKey, setReloadKey] = useState(0)
@@ -59,7 +60,6 @@ export function MarkdownPreviewView({
   useEffect(() => {
     let live = true
     setState({ error: null, loading: true, text: '' })
-    const owner = itemOwner(chat) ?? (ownerProfile ? { profile: ownerProfile } : undefined)
 
     readDesktopFileText(item.value, { owner, sessionId: item.sessionId })
       .then(result => {
@@ -140,7 +140,7 @@ export function MarkdownPreviewView({
           </div>
         ) : mode === 'rendered' ? (
           <div className="library-markdown-body">
-            <MarkdownPreview filePath={item.value} text={state.text} />
+            <MarkdownPreview filePath={item.value} scope={{ owner, sessionId: item.sessionId }} text={state.text} />
           </div>
         ) : (
           <pre className="library-markdown-source">

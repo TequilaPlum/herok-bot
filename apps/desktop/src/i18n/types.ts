@@ -4535,6 +4535,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
   desktop: {
     audioReadFailed: string
     sessionUnavailable: string
+    chatOverview: string
     sessionOwnerConflictTitle: string
     sessionOwnerConflictBody: string
     sessionOpenFailed: string

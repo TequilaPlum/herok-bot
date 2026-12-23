@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { $promptPinned } from '@/store/prompt-pin'
 import { $shellChoice } from '@/store/shell-variant'
@@ -8,9 +8,13 @@ import { useStickyPromptClip } from './use-sticky-prompt-clip'
 
 const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect
 
+beforeEach(() => {
+  $promptPinned.set(true)
+})
+
 afterEach(() => {
   cleanup()
-  $promptPinned.set(true)
+  $promptPinned.set(false)
   $shellChoice.set(null)
   window.document.documentElement.style.removeProperty('--browser-ui-scale')
   Reflect.deleteProperty(window, 'hermesDesktop')

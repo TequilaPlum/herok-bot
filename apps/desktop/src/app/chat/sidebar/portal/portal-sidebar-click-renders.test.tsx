@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StableNavigateProvider } from '@/app/stable-navigate'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { RootTooltipProvider } from '@/components/ui/tooltip'
+import { $pluginRecords } from '@/contrib/plugins-store'
+import { $lastRoster } from '@/plugins/hermes-bots/data'
+import { openRosterBot } from '@/plugins/hermes-bots/roster-actions'
 import type { SessionInfo } from '@/hermes'
 import { $fleetRoster } from '@/store/fleet-roster'
 import { $activeGatewayProfile } from '@/store/profile'
@@ -130,6 +133,57 @@ const rowOf = (container: HTMLElement, id: string) =>
     ?.querySelector<HTMLElement>('.portal-session-row') ?? null
 
 describe('PortalSidebar session click', () => {
+  it('orders contacts by the previewed conversation on its own machine and moves new replies to the top', () => {
+    const records = $pluginRecords.get()
+    const previous = $lastRoster.get()
+    document.documentElement.dataset.hermesDesktopHost = 'browser'
+    $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', status: 'loaded', name: 'Bots' } })
+    const rows = [
+      { name: 'coder', connectionId: 'm0', canonical_session: { preview: 'old', last_active: 100 },
+        last_session: { preview: 'unrelated', last_active: 400 } },
+      { name: 'default', connectionId: 'm1', canonical_session: { preview: 'recent', last_active: 200 } },
+      { name: 'default', connectionId: 'm2', canonical_session: { preview: 'latest', last_active: 300 } }
+    ]
+    try {
+      $lastRoster.set(rows)
+      const { container } = mount()
+      const order = () => Array.from(container.querySelectorAll('.bot-contact [dir="auto"]'), el => el.textContent)
+      expect(order()).toEqual(['latest', 'recent', 'old'])
+      act(() => $lastRoster.set([...rows.slice(1), {
+        ...rows[0], canonical_session: { preview: 'new reply', last_active: 500 }
+      }]))
+      expect(order()).toEqual(['new reply', 'latest', 'recent'])
+    } finally {
+      cleanup()
+      delete document.documentElement.dataset.hermesDesktopHost
+      $pluginRecords.set(records)
+      $lastRoster.set(previous)
+    }
+  })
+
+  it('shows contacts, not nested sessions, and opens a search result under the correct owner', () => {
+    const records = $pluginRecords.get()
+    document.documentElement.dataset.hermesDesktopHost = 'browser'
+    $pluginRecords.set({ 'hermes-bots': { id: 'hermes-bots', kind: 'bundled', status: 'loaded', name: 'Bots' } })
+    try {
+      const { container, getByRole } = mount()
+      expect(container.querySelectorAll('.bot-contact')).toHaveLength(AGENTS.length)
+      expect(container.querySelector('.portal-session-item, [data-slot="gateway-group"]')).toBeNull()
+      fireEvent.change(getByRole('textbox', { name: 'Search bots or groups' }), { target: { value: 'coder' } })
+      const matches = container.querySelectorAll('.portal-agent-chat')
+      expect(matches).toHaveLength(1)
+      fireEvent.click(matches[0])
+      expect(openRosterBot).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'coder', connectionId: 'm0' }),
+        expect.objectContaining({ intent: 'tab' })
+      )
+    } finally {
+      cleanup()
+      delete document.documentElement.dataset.hermesDesktopHost
+      $pluginRecords.set(records)
+    }
+  })
+
   beforeEach(() => {
     stubMenuDomApis()
     $gatewayState.set('open')

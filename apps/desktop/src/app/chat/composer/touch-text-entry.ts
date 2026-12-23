@@ -15,8 +15,34 @@ const TAP_MAX_MS = 500
  *  keyboard and gets the platform's casing, correction and spelling. */
 export function composerTextEntryProps(touch: boolean) {
   return touch
-    ? ({ autoCapitalize: 'sentences', autoCorrect: 'on', spellCheck: true } as const)
+    ? ({
+        enterKeyHint: 'enter',
+        'aria-multiline': true,
+        autoCapitalize: 'sentences',
+        autoCorrect: 'on',
+        spellCheck: true
+      } as const)
     : ({ autoCapitalize: 'off', autoCorrect: isMacPlatform() ? 'on' : 'off', spellCheck: false } as const)
+}
+
+/** Mobile keyboards may send only beforeinput (no usable keydown). A native
+ * paragraph creates a <div><br></div> which the chip cleanup deliberately
+ * removes. Ask the browser for the same inline break as Shift+Enter instead.
+ * React's onBeforeInput is a keypress polyfill, so bind to the focused node. */
+export function bindTouchReturn(editor: HTMLElement, recordUndo: () => void) {
+  const onInput = (event: InputEvent) => {
+    if (!event.cancelable || event.isComposing || event.inputType !== 'insertParagraph') {
+      return
+    }
+
+    recordUndo()
+    if (document.execCommand?.('insertLineBreak')) {
+      event.preventDefault()
+    }
+  }
+
+  editor.addEventListener('beforeinput', onInput)
+  return () => editor.removeEventListener('beforeinput', onInput)
 }
 
 const stillAt = (from: { x: number; y: number }, touch: { clientX: number; clientY: number }) =>

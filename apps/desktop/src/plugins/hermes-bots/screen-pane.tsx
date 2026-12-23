@@ -58,10 +58,34 @@ type RfbLike = {
   focusOnClick: boolean
   background: string
   qualityLevel: number
+  compressionLevel?: number
   addEventListener: (type: string, handler: (event: { detail?: { clean?: boolean; reason?: string } }) => void) => void
   disconnect: () => void
   focus: () => void
   clipboardPasteFrom: (text: string) => void
+}
+
+type ScreenQualityPreset = 'fast' | 'balanced' | 'hq'
+
+const SCREEN_QUALITY_STORAGE_KEY = 'hermes.botScreen.quality.v1'
+const SCREEN_QUALITY_PRESETS: Record<ScreenQualityPreset, { compression: number; label: string; next: ScreenQualityPreset; quality: number }> = {
+  fast: { quality: 4, compression: 6, label: '极速', next: 'balanced' },
+  balanced: { quality: 6, compression: 5, label: '平衡', next: 'hq' },
+  hq: { quality: 8, compression: 2, label: '高清', next: 'fast' }
+}
+
+function readStoredQualityPreset(): ScreenQualityPreset {
+  try {
+    const saved = typeof window !== 'undefined' ? window.localStorage?.getItem(SCREEN_QUALITY_STORAGE_KEY) : null
+
+    if (saved === 'fast' || saved === 'balanced' || saved === 'hq') {
+      return saved
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+
+  return 'balanced'
 }
 
 type ConnState = 'idle' | 'attaching' | 'live' | 'error'
@@ -203,6 +227,9 @@ export function BotScreenPane({ bot }: { bot: RosterRow }) {
   const [conn, setConn] = useState<ConnState>('idle')
   const [error, setError] = useState<null | string>(null)
   const [busy, setBusy] = useState(false)
+  const [qualityPreset, setQualityPreset] = useState<ScreenQualityPreset>(() => readStoredQualityPreset())
+  const qualityPresetRef = useRef<ScreenQualityPreset>(qualityPreset)
+  qualityPresetRef.current = qualityPreset
   // Caption after a 4000 eviction; cleared once the watch-mode re-attach paints live frames.
   const [evicted, setEvicted] = useState(false)
   const attachGeneration = useRef(0)
@@ -350,8 +377,10 @@ export function BotScreenPane({ bot }: { bot: RosterRow }) {
         client.scaleViewport = true
         client.resizeSession = false
         client.focusOnClick = true
+        const preset = SCREEN_QUALITY_PRESETS[qualityPresetRef.current]
         client.background = 'transparent'
-        client.qualityLevel = 7
+        client.qualityLevel = preset.quality
+        client.compressionLevel = preset.compression
         client.viewOnly = !leaseHeldBy(observe.lease, minted)
         client.addEventListener('connect', () => {
           if (generation === attachGeneration.current) {
@@ -425,6 +454,28 @@ export function BotScreenPane({ bot }: { bot: RosterRow }) {
       void attach(true)
     }
   }, [attach, conn, status?.running])
+
+  useEffect(() => {
+    if (rfb.current) {
+      const preset = SCREEN_QUALITY_PRESETS[qualityPreset]
+      rfb.current.qualityLevel = preset.quality
+      rfb.current.compressionLevel = preset.compression
+    }
+  }, [qualityPreset])
+
+  const cycleQualityPreset = useCallback(() => {
+    setQualityPreset(current => {
+      const next = SCREEN_QUALITY_PRESETS[current].next
+
+      try {
+        window.localStorage?.setItem(SCREEN_QUALITY_STORAGE_KEY, next)
+      } catch {
+        /* ignore storage errors */
+      }
+
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     if (rfb.current) {
@@ -644,6 +695,16 @@ export function BotScreenPane({ bot }: { bot: RosterRow }) {
             </Button>
           </>
         )}
+        <Tip label={`画质档位：${SCREEN_QUALITY_PRESETS[qualityPreset].label}（点击切换极速/平衡/高清）`}>
+          <Button
+            aria-label={`画质档位：${SCREEN_QUALITY_PRESETS[qualityPreset].label}`}
+            onClick={cycleQualityPreset}
+            size="sm"
+            variant="ghost"
+          >
+            {SCREEN_QUALITY_PRESETS[qualityPreset].label}
+          </Button>
+        </Tip>
         <Tip label={t.screen.reconnect}>
           <Button
             aria-label={t.screen.reconnect}

@@ -1,6 +1,7 @@
 import { isMissingRestEndpoint, isUnroutedRestPath } from '@/lib/gateway-rpc'
 import { maybeBackfillLegacySessionOwners } from '@/lib/legacy-session-owner-backfill'
 import { stampRowsWithOwningConnection } from '@/lib/session-owner-stamp'
+import { botPages } from '@/store/bot-browse'
 import {
   pageHonorsLatestOrder,
   recordTranscriptTail,
@@ -819,6 +820,7 @@ function pruneLatestMessagesPrefetch(now: number): void {
 /** Test/reset seam (also used by gateway teardown): forget every coalesced
  *  in-flight or settled click-prefetch handoff. */
 export function clearLatestSessionMessagesPrefetch(): void {
+  botPages.clear()
   latestMessagesPrefetch.clear()
 }
 
@@ -829,6 +831,7 @@ export function getLatestSessionMessages(
     /** Click-time producer (`seed`) or resume consumer (`consume`). A settled
      *  seed is adopted ONCE; consumer-started reads never settle into a cache. */
     handoff?: 'consume' | 'seed'
+    browse?: boolean
     passive?: boolean
     tailCapture?: TranscriptTailCaptureSink
   } = {}
@@ -841,8 +844,8 @@ export function getLatestSessionMessages(
   // Only the lookup key is normalized — backfill replays `route` verbatim.
   const ambientConnectionId = route.connectionId || ambientOwnerConnectionId()
   const ambientProfile = getApiRequestProfile() || 'default'
-  const { tailCapture, ...requestOptions } = options
-  const coalesce = !tailCapture
+  const { browse, tailCapture, ...requestOptions } = options
+  const coalesce = !tailCapture && !browse
   const effectiveConnectionId = route.connectionId || ambientConnectionId || ''
   const effectiveProfile = route.profile || getApiRequestProfile() || 'default'
   const handoff = options.handoff
@@ -912,7 +915,7 @@ export function getLatestSessionMessages(
     id,
     profile,
     {
-      limit: LATEST_SESSION_MESSAGES_LIMIT,
+      limit: browse ? 40 : LATEST_SESSION_MESSAGES_LIMIT,
       order: 'latest',
       includeCompacted: true,
       toolPreviewChars: TOOL_OUTPUT_PREVIEW_CHARS

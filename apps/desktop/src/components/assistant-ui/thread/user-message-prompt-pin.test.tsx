@@ -104,6 +104,7 @@ const expandButton = () => screen.queryByRole('button', { name: 'Expand message'
 
 beforeEach(() => {
   window.document.documentElement.dataset.hermesDesktopHost = 'browser'
+  $promptPinned.set(true)
   $shellChoice.set(true)
   $widthClass.set('compact')
   $touchPointer.set(true)

@@ -461,7 +461,7 @@ export function mergeServerMeta(roster: RosterRow[], fetchedAt = 0) {
   }
 }
 
-/** Clone a bot: profile (config/skills/SOUL/memory via clone_from) + look.
+/** A personal installation treats the source as a role template, not a memory snapshot.
  *  Name is "<base>-2", "-3", … — first free slot against the live roster. */
 export async function duplicateBot(source: RosterRow, roster: RosterRow[]) {
   const bot = await ensureBotProfile(source)
@@ -496,6 +496,7 @@ export async function duplicateBot(source: RosterRow, roster: RosterRow[]) {
 
   await requestForBot(bot, 'profiles.create', {
     name,
+    personal_role: true,
     clone_from: base,
     description: bot.description || ''
   })

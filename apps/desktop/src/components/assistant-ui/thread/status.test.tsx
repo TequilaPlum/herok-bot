@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { __resetElapsedTimerRegistryForTests } from '@/components/chat/activity-timer'
 import { I18nProvider } from '@/i18n'
+import { setInterfaceMode } from '@/store/interface-mode'
 import { $providerWaitSessions, setSessionProviderWait } from '@/store/provider-wait'
 import { $activeSessionId, $currentModel, $turnStartedAt } from '@/store/session'
 import { $shellChoice } from '@/store/shell-variant'
@@ -33,6 +34,7 @@ describe('ResponseLoadingIndicator timer', () => {
     $activeSessionId.set(null)
     $turnStartedAt.set(null)
     $providerWaitSessions.set({})
+    setInterfaceMode('advanced')
     __resetElapsedTimerRegistryForTests()
     vi.restoreAllMocks()
     vi.useRealTimers()
@@ -131,5 +133,27 @@ describe('ResponseLoadingIndicator timer', () => {
 
     void act(() => vi.advanceTimersByTime(25_000))
     expect(screen.getByRole('status', { name: 'Still thinking' })).toBeTruthy()
+  })
+
+  it('uses natural non-coder status copy in Simple mode without exposing raw model names', () => {
+    setInterfaceMode('simple')
+    $shellChoice.set(true)
+    $activeSessionId.set('session-a')
+    $currentModel.set('anthropic/claude-opus-4.6')
+    $turnStartedAt.set(Date.now())
+
+    render(
+      <I18nProvider configClient={null} initialLocale="zh">
+        <ResponseLoadingIndicator />
+      </I18nProvider>
+    )
+
+    expect(screen.getByText('正在整理回复')).toBeTruthy()
+    expect(screen.queryByText(/Opus 4\.6/)).toBeNull()
+
+    void act(() => vi.advanceTimersByTime(46_000))
+    expect(screen.getByText('还在处理，请稍候')).toBeTruthy()
+    $currentModel.set('')
+    $shellChoice.set(null)
   })
 })

@@ -5038,6 +5038,7 @@ export const zhOverrides = {
     audioReadFailed: '无法读取录制的音频',
     sessionOpenFailed: '无法打开此会话',
     sessionUnavailable: '会话不可用',
+    chatOverview: '聊天详情',
     sessionOwnerConflictTitle: '无法打开此聊天',
     sessionOwnerConflictBody:
       '已打开另一个具有相同 ID 的聊天。请先关闭它，或在新窗口中打开此聊天。',

@@ -23,12 +23,13 @@
   --artwork-over-blend: normal;
   --artwork-image-blend: normal;
   --artwork-repeat: no-repeat;
+  --artwork-attachment: fixed;
   --artwork-paint:
     var(--artwork-over),
     var(--artwork-image)
       calc(50vw + (var(--artwork-x) + var(--artwork-shift) * var(--artwork-docked) - 635) * var(--artwork-unit))
       calc(50vh + (var(--artwork-y) - 435) * var(--artwork-unit)) / calc(var(--artwork-w) * var(--artwork-unit))
-      calc(var(--artwork-h) * var(--artwork-unit)) var(--artwork-repeat) fixed,
+      calc(var(--artwork-h) * var(--artwork-unit)) var(--artwork-repeat) var(--artwork-attachment),
     linear-gradient(var(--portal-surface-canvas), var(--portal-surface-canvas));
   /* The ground is the stack's own last layer, not the painter's background-color: Window Glass
      clears the shell's colour (styles.css), and an artwork blended against nothing paints its
@@ -83,6 +84,8 @@
   :not(.dark)[data-artwork-light='none']
 ) {
   --artwork-image: linear-gradient(transparent);
+  --artwork-attachment: scroll;
+  --artwork-paint: linear-gradient(var(--portal-surface-canvas), var(--portal-surface-canvas));
   --artwork-x: 0;
   --artwork-y: 0;
   --artwork-w: 1280;

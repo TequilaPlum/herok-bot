@@ -100,6 +100,13 @@ const signature = (rows: [string, string, number][]) =>
   rows.map(([id, role, weight], index) => `${index}:${id}:${role}:${weight}`).join('\n')
 
 describe('transcriptPaneBudget', () => {
+  it('keeps phone backfill smaller than a desktop page and independent of the hidden tab count', () => {
+    const phone = transcriptPaneBudget(1, false, true)
+    expect(phone).toBeLessThan(transcriptPaneBudget(1, false))
+    expect(transcriptPaneBudget(5, false, true)).toBe(phone)
+    expect(transcriptPaneBudget(5, true, true)).toBeLessThan(phone)
+  })
+
   it('uses a fixed live-tail budget while hidden instead of charging every mounted transcript', () => {
     expect(transcriptPaneBudget(1, true)).toBe(HIDDEN_TRANSCRIPT_RENDER_BUDGET)
     expect(transcriptPaneBudget(4, true)).toBe(HIDDEN_TRANSCRIPT_RENDER_BUDGET)

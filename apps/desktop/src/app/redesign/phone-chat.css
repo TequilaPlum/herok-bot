@@ -1,0 +1,207 @@
+/* The phone is a single conversation. Keep the existing pane owners and
+   viewport measurements: opening the keyboard must not remount the editor. */
+@media (max-width: 639.98px) {
+  :root[data-hermes-desktop-host='browser'][data-shell='portal'] {
+    --portal-sheet-width: calc(100% - 2.75rem);
+
+    & .portal-simple-panel-toggle-wrap:has([data-slot='portal-simple-chats-toggle']) {
+      gap: 2px;
+      padding: 4px 8px;
+      border-bottom: 1px solid var(--portal-stroke-hairline);
+    }
+
+    & .portal-simple-panel-toggle-wrap .portal-simple-panel-toggle,
+    & .portal-simple-chip-host .chat-agent-chip {
+      flex-shrink: 0;
+      min-inline-size: 44px;
+      block-size: 44px;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    & .portal-simple-chip-host {
+      flex: 1;
+      overflow: hidden;
+    }
+
+    & .portal-simple-chip-host .chat-agent-chip {
+      font-size: 1rem;
+      max-inline-size: 100%;
+      padding-inline: 4px;
+    }
+
+    & [data-slot='portal-simple-chats-toggle'] {
+      order: -1;
+    }
+
+    & .phone-chat-back {
+      display: block;
+      width: 22px;
+      height: 22px;
+    }
+
+    & .phone-chat-back + * {
+      display: none;
+    }
+
+    &[dir='rtl'] .phone-chat-back {
+      rotate: 180deg;
+    }
+
+    & [data-narrow-overlay] .portal-sidebar .portal-sidebar-head {
+      min-height: 56px;
+      align-items: center;
+    }
+
+    & .portal-sidebar [data-slot='agent-heading']:has(.portal-agent-chat) {
+      min-block-size: 64px;
+      height: auto;
+    }
+
+    & .portal-sidebar [data-slot='agent-heading'] .portal-agent-chat {
+      padding-block: 8px;
+      min-height: 60px;
+      gap: 10px;
+    }
+
+    & .portal-sidebar [data-slot='agent-heading'] .portal-agent-avatar {
+      inline-size: 36px;
+      block-size: 36px;
+    }
+
+    & .portal-sidebar .portal-agent-chat .portal-agent-name {
+      font-size: 1rem;
+      line-height: 1.4;
+    }
+
+    & .portal-sidebar .portal-agent-chat .portal-agent-subtitle {
+      font-size: 0.8125rem;
+      line-height: 1.45;
+    }
+
+    & [data-chat-surface] {
+      --portal-conversation-gutter: 8px;
+    }
+
+    & [data-chat-surface] [data-slot='aui_thread-content'],
+    & [data-room-transcript] {
+      --portal-conversation-inset: 14px;
+      --conversation-text-base-size: 0.9375rem;
+      --turn-block-gap: 0.875rem;
+      --paragraph-gap: 0.625rem;
+      --dt-line-height: 1.65;
+      overflow-wrap: anywhere;
+    }
+
+    & [data-slot='aui_thread-viewport'] {
+      overscroll-behavior-y: contain;
+    }
+
+    & [data-slot='aui_assistant-message-content'] :is(pre, .katex-display) {
+      max-inline-size: 100%;
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+    }
+
+    & [data-slot='preview-attachment-open'] {
+      flex-basis: 100%;
+    }
+
+    & [data-slot='preview-attachment-open'] + div {
+      flex-wrap: wrap;
+      width: 100%;
+    }
+
+    & [data-slot='preview-attachment-open'] + div button {
+      flex: 1 1 auto;
+      justify-content: center;
+      font-size: 0.8125rem;
+    }
+
+    & [data-slot='preview-attachment'] button,
+    & .phone-composer-menu [role^='menuitem'] {
+      min-height: 44px;
+    }
+
+    & .phone-composer-menu {
+      max-height: min(70dvh, var(--radix-dropdown-menu-content-available-height, 70dvh));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    & [data-portal-composer] [data-slot='composer-surface'] {
+      --composer-control-size: 44px;
+      --composer-input-max-height: min(8.5rem, 32dvh);
+      border-radius: 24px;
+      padding: 4px;
+    }
+
+    /* Only multiline drafts or a queue + stop pair need a separate row. */
+    & [data-portal-composer] [data-phone-chat]:not([data-dictating], [data-voice-active]) {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: 'q q q' 'chips chips chips' 'add field tools';
+      gap: 0 2px;
+    }
+
+    & [data-portal-composer] [data-phone-chat]:is([data-expanded], [data-busy][data-payload]):not([data-dictating]) {
+      grid-template-areas: 'q q q' 'chips chips chips' 'field field field' 'add . tools';
+    }
+
+    & [data-portal-composer] [data-phone-chat] .portal-composer-field {
+      min-height: 44px;
+      padding: 0;
+    }
+
+    & [data-portal-composer] [data-phone-chat] [data-slot='composer-rich-input'] {
+      font-size: max(16px, calc(1rem * var(--chat-text-scale-relative, 1)));
+      line-height: 1.4;
+      padding: max(4px, calc((44px - 1lh) / 2)) 4px;
+      scroll-padding-block: 6px;
+      overscroll-behavior: contain;
+    }
+
+    & [data-portal-composer] [data-phone-chat]:is([data-expanded], [data-busy][data-payload]) .portal-composer-field {
+      padding-inline: 10px;
+    }
+
+    & [data-phone-chat] :is(.portal-composer-add, .portal-composer-trail, .portal-composer-voice) > button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+
+    & [data-portal-composer] [data-phone-chat] .portal-composer-voice-toggle {
+      display: none;
+    }
+
+    & [data-slot='composer-rich-input'] {
+      scroll-margin-block: 8px;
+    }
+  }
+}
+
+.phone-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-radius: 12px;
+  padding-inline: 14px;
+  font-size: 1rem;
+  touch-action: manipulation;
+}
+
+.phone-action:active {
+  background: var(--muted);
+}
+
+.phone-action svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  :root[data-hermes-desktop-host='browser'] [data-chat-surface] [data-lightbox-src] img {
+    -webkit-touch-callout: none;
+  }
+}

@@ -54,9 +54,25 @@ it('only opens on click and preserves the exact gateway and target profile', () 
       targetProfile: 'actual-alpha',
       sourceScoped: true
     }),
-    // A failed open's toast names the agent as this row does.
-    { label: 'Alpha' }
+    // A failed open's toast names the agent as this row does, and Portal reuses bounded tabs for fast A-B-A switches.
+    { intent: 'tab', label: 'Alpha' }
   )
+})
+
+it('offers a scoped window on conflict, then returns to the original preview', () => {
+  const openWindow = vi.fn()
+  vi.mocked(openRosterBot).mockImplementationOnce(async (_, options) => {
+    options?.onFailure?.('conflict', openWindow)
+    return false
+  })
+  render(<SimplifiedBotChatRow agent={agent} inbox />)
+  const row = screen.getByRole('button', { name: 'Alpha' })
+  fireEvent.click(row)
+  expect(screen.getByRole('status').textContent).toContain('Open in new window')
+  expect(openWindow).not.toHaveBeenCalled()
+  fireEvent.click(row)
+  expect(openWindow).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 it('shows progress and selection only on the matching owner and focused canonical chat', () => {
@@ -101,6 +117,24 @@ it('highlights a canonical tab after its temporary open claim is released', () =
   expect(screen.getByRole('button', { name: 'Alpha' }).getAttribute('aria-current')).toBe('page')
 })
 
+it('previews the exact Bot Chat, never another source, side chat, or a hidden agent', () => {
+  $lastRoster.set([
+    { name: 'alpha', connectionId: 'remote', sourceScoped: true, targetProfile: 'actual-alpha',
+      canonical_session: { id: 'chat', preview: '**今日计划**\n继续', last_active: 100 },
+      last_session: { preview: 'Private side chat' } },
+    { name: 'alpha', connectionId: 'other', sourceScoped: true, canonical_session: { preview: 'Other source' } }
+  ])
+  const { rerender } = render(<SimplifiedBotChatRow agent={agent} />)
+  expect(screen.getByText('今日计划 继续')).toBeTruthy()
+  expect(screen.queryByText('Private side chat')).toBeNull()
+  expect(screen.queryByText('Other source')).toBeNull()
+  rerender(<SimplifiedBotChatRow agent={agent} summary="Waiting for approval" />)
+  expect(screen.getByText('Waiting for approval')).toBeTruthy()
+  expect(screen.queryByText('今日计划 继续')).toBeNull()
+  rerender(<SimplifiedBotChatRow agent={agent} appearance="hidden" />)
+  expect(screen.queryByText('今日计划 继续')).toBeNull()
+})
+
 it('forwards canonical_session from the live roster when opening a Bot Chat', () => {
   $lastRoster.set([
     {
@@ -141,7 +175,7 @@ it('forwards canonical_session from the live roster when opening a Bot Chat', ()
       connectionId: 'remote',
       targetProfile: 'actual-alpha'
     }),
-    { label: 'Alpha' }
+    { intent: 'tab', label: 'Alpha' }
   )
 
   fireEvent.click(screen.getByRole('button', { name: 'Home' }))
@@ -152,7 +186,7 @@ it('forwards canonical_session from the live roster when opening a Bot Chat', ()
       connectionId: 'local',
       targetProfile: 'home'
     }),
-    { label: 'Home' }
+    { intent: 'tab', label: 'Home' }
   )
 })
 

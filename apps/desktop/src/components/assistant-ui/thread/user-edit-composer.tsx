@@ -50,7 +50,7 @@ import {
   RICH_INPUT_SLOT
 } from '@/app/chat/composer/rich-editor'
 import { detectTrigger, openDirectiveScope, textBeforeCaret, type TriggerState } from '@/app/chat/composer/text-utils'
-import { composerTextEntryProps, touchTapFocusHandlers } from '@/app/chat/composer/touch-text-entry'
+import { bindTouchReturn, composerTextEntryProps, touchTapFocusHandlers } from '@/app/chat/composer/touch-text-entry'
 import { ComposerTriggerPopover } from '@/app/chat/composer/trigger-popover'
 import { isRedoShortcut, isUndoShortcut } from '@/app/chat/composer/undo-history'
 import { chipTypedUrlOnSpace, linkifyUrls } from '@/app/chat/composer/url-refs'
@@ -308,6 +308,17 @@ export const UserEditComposer: FC<UserEditComposerProps> = ({ cwd, gateway, sess
     editorRef,
     syncDraftFromEditor: syncFromEditorRef
   })
+
+  const bindEditor = useCallback((node: HTMLDivElement | null) => {
+    editorRef.current = node
+    if (node && touchPointer) {
+      const unbind = bindTouchReturn(node, recordUndoPoint)
+      return () => {
+        unbind()
+        editorRef.current = null
+      }
+    }
+  }, [recordUndoPoint, touchPointer])
 
   const refreshTrigger = useCallback(() => {
     const editor = editorRef.current
@@ -780,7 +791,9 @@ export const UserEditComposer: FC<UserEditComposerProps> = ({ cwd, gateway, sess
 
     // IME commit Enter still carrying keyCode 229 (VK_PROCESSKEY) after
     // compositionend — same guard as the main composer.
-    if (event.key === 'Enter' && event.keyCode === 229) {
+    // On the browser touch surface Return belongs to the editor, including
+    // while busy. Never submit, steer or drain a queued message from it.
+    if (event.key === 'Enter' && (touchPointer || event.keyCode === 229)) {
       return
     }
 
@@ -940,7 +953,7 @@ export const UserEditComposer: FC<UserEditComposerProps> = ({ cwd, gateway, sess
               onKeyUp={handleKeyUp}
               onMouseUp={refreshTrigger}
               onPaste={handlePaste}
-              ref={editorRef}
+              ref={bindEditor}
               role="textbox"
               suppressContentEditableWarning
             />

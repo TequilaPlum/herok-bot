@@ -41,7 +41,7 @@ import { parseGithubPrUrl } from '@/lib/github-pr-links'
 import { createMemoizedMathPlugin } from '@/lib/katex-memo'
 import { parseLinearIssueUrl } from '@/lib/linear-issue-links'
 import { parseMarkdownIntoBlocksCached } from '@/lib/markdown-blocks'
-import { preprocessMarkdown } from '@/lib/markdown-preprocess'
+import { preprocessMarkdown, splitFencedCode } from '@/lib/markdown-preprocess'
 import {
   isBlockedRemoteFileMediaPath,
   isFileMediaPath,
@@ -151,8 +151,14 @@ function flattenChildrenToText(node: unknown): string {
 
 function isPrivateIPv4([a, b]: number[]): boolean {
   // 0/8, 10/8, 127/8, 169.254/16, 172.16/12, 192.168/16.
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168)
+  )
 }
 
 /** Loopback, unspecified, link-local and RFC 1918 hosts, read from the PARSED hostname, so decimal,
@@ -182,12 +188,21 @@ function PreviewOnlyMarkdownLink({ children, className, href }: ComponentProps<'
     target = null
   }
 
-  if (!target || !['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
-    isPrivateNetworkHost(target.hostname)) {
+  if (
+    !target ||
+    !['http:', 'https:'].includes(target.protocol) ||
+    target.username ||
+    target.password ||
+    isPrivateNetworkHost(target.hostname)
+  ) {
     return <span>{children}</span>
   }
 
-  return <ExternalLink className={cn('wrap-anywhere', className)} href={target.href}>{children}</ExternalLink>
+  return (
+    <ExternalLink className={cn('wrap-anywhere', className)} href={target.href}>
+      {children}
+    </ExternalLink>
+  )
 }
 
 interface TrackedLinkInput {
@@ -562,6 +577,26 @@ function HugeTextFallback({ containerClassName, text }: { containerClassName?: s
 // the stream ends fails every Block's memo, so the whole message re-parses
 // once and every code subtree remounts. Only the consumers below re-render.
 const MarkdownStreamingContext = createContext(false)
+const ClosedDiagrams = createContext<ReadonlySet<string> | null>(null)
+
+// Inspect the original text: an auto-repaired Markdown tail may look closed to the highlighter.
+function closedDiagrams(text: string): Set<string> | null {
+  if (!/mermaid/i.test(text)) {
+    return null
+  }
+
+  const diagrams = new Set<string>()
+  const segments = splitFencedCode(text)
+
+  // Only an unfinished fence is the final segment. A real closer always has a prose tail (possibly empty).
+  for (const block of segments.slice(0, -1)) {
+    if (block.code && /^(?:`{3,}|~{3,})[ \t]*mermaid\b/i.test(block.text)) {
+      diagrams.add(block.text.slice(block.text.indexOf('\n') + 1, block.text.lastIndexOf('\n')).trim())
+    }
+  }
+
+  return diagrams
+}
 
 const parseSettledMarkdownIntoBlocksCached = (markdown: string) => parseMarkdownIntoBlocksCached(markdown, false)
 
@@ -651,6 +686,7 @@ interface MarkdownCodeBlockProps extends SyntaxHighlighterProps {
 // which stays plain while streaming and highlights once the stream ends.
 function MarkdownCodeBlock({ artifacts, previewOnly, ...props }: MarkdownCodeBlockProps) {
   const streaming = useContext(MarkdownStreamingContext)
+  const diagrams = useContext(ClosedDiagrams)
   const artifact = artifacts ? detectArtifact(props.language, props.code) : null
 
   if (artifact) {
@@ -667,7 +703,7 @@ function MarkdownCodeBlock({ artifacts, previewOnly, ...props }: MarkdownCodeBlo
       code={props.code}
       fallback={<SyntaxHighlighter {...props} defer={streaming} />}
       language={props.language}
-      streaming={streaming}
+      streaming={streaming && !(props.language?.toLowerCase() === 'mermaid' && diagrams?.has(props.code.trim()))}
     />
   )
 }
@@ -698,6 +734,10 @@ function MarkdownTextSurface({
   )
 
   const isStreaming = status.type === 'running'
+  const diagrams = useMemo(
+    () => (isStreaming && !previewOnly ? closedDiagrams(text) : null),
+    [isStreaming, previewOnly, text]
+  )
 
   const components = useMemo(
     () =>
@@ -830,29 +870,31 @@ function MarkdownTextSurface({
       fallback={() => <HugeTextFallback containerClassName={containerClassName} text={text} />}
       label="markdown-render"
     >
-      <MarkdownStreamingContext value={isStreaming}>
-        <TextMessagePartProvider isRunning={isStreaming} text={text}>
-          <StreamdownTextPrimitive
-            components={components}
-            containerClassName={cn(MARKDOWN_CONTAINER_CLASS_NAME, containerClassName)}
-            containerProps={surfaceContainerProps}
-            lineNumbers={false}
-            mode="streaming"
-            // Incomplete-markdown repair runs in preprocessWithTailRepair on the
-            // full accumulated text; the built-in tail-bounded remend is disabled
-            // because a custom parseMarkdownIntoBlocksFn is supplied, and
-            // parseIncompleteMarkdown stays false to avoid a second full-text
-            // remend pass.
-            parseIncompleteMarkdown={false}
-            parseMarkdownIntoBlocksFn={
-              isStreaming ? parseMarkdownIntoBlocksCached : parseSettledMarkdownIntoBlocksCached
-            }
-            plugins={PLUGINS}
-            preprocess={preprocessWithTailRepair}
-            remarkPlugins={REMARK_PLUGINS}
-          />
-        </TextMessagePartProvider>
-      </MarkdownStreamingContext>
+      <ClosedDiagrams value={diagrams}>
+        <MarkdownStreamingContext value={isStreaming}>
+          <TextMessagePartProvider isRunning={isStreaming} text={text}>
+            <StreamdownTextPrimitive
+              components={components}
+              containerClassName={cn(MARKDOWN_CONTAINER_CLASS_NAME, containerClassName)}
+              containerProps={surfaceContainerProps}
+              lineNumbers={false}
+              mode="streaming"
+              // Incomplete-markdown repair runs in preprocessWithTailRepair on the
+              // full accumulated text; the built-in tail-bounded remend is disabled
+              // because a custom parseMarkdownIntoBlocksFn is supplied, and
+              // parseIncompleteMarkdown stays false to avoid a second full-text
+              // remend pass.
+              parseIncompleteMarkdown={false}
+              parseMarkdownIntoBlocksFn={
+                isStreaming ? parseMarkdownIntoBlocksCached : parseSettledMarkdownIntoBlocksCached
+              }
+              plugins={PLUGINS}
+              preprocess={preprocessWithTailRepair}
+              remarkPlugins={REMARK_PLUGINS}
+            />
+          </TextMessagePartProvider>
+        </MarkdownStreamingContext>
+      </ClosedDiagrams>
     </ErrorBoundary>
   )
 }

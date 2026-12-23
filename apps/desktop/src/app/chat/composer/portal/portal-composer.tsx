@@ -2,8 +2,11 @@ import { useAui, useAuiState } from '@assistant-ui/react'
 import { useStore } from '@nanostores/react'
 import { useCallback, useEffect, useState } from 'react'
 
+import { COMPACT_QUERY } from '@/app/redesign/breakpoints'
 import { Slot as ContribSlot } from '@/contrib/react/slot'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useI18n } from '@/i18n'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { $interfaceMode } from '@/store/interface-mode'
 
@@ -18,7 +21,7 @@ import { PortalAttachMenu } from './portal-attach-menu'
 import { PortalDictationTranscript } from './portal-dictation-transcript'
 import { PortalMicButton } from './portal-mic-button'
 import { PortalLiveWords } from './portal-mic-waveform'
-import { PortalMoreMenu } from './portal-more-menu'
+import { PortalMoreItems, PortalMoreMenu } from './portal-more-menu'
 import { PortalPlaceholder, useCyclingPlaceholder } from './portal-placeholder'
 import { PortalVoiceOptionsMenu } from './portal-voice-options-menu'
 import { PortalVoiceStrip, useAgentName } from './portal-voice-strip'
@@ -26,7 +29,6 @@ import type { PortalComposerProps } from './types'
 import { usePortalAnnouncements } from './use-portal-announcements'
 import { usePortalComposerGrown } from './use-portal-composer-grown'
 import { usePortalVoiceMetrics } from './use-portal-voice-metrics'
-
 
 /** Pure view flags, kept out of the component so its branch count stays flat. */
 function composerView(state: {
@@ -98,6 +100,7 @@ export function PortalComposer(props: PortalComposerProps) {
   } = props
   const { t } = useI18n()
   const c = t.composer
+  const phone = useMediaQuery(COMPACT_QUERY) && isBrowserHostedDesktop()
   const advanced = useStore($interfaceMode) === 'advanced'
   const scope = useComposerScope()
   const { connectionId: effectiveConnectionId, profile: effectiveProfile } = composerOwner(scope, profile)
@@ -146,7 +149,13 @@ export function PortalComposer(props: PortalComposerProps) {
   })
 
   const queued = queuedPrompts[0]
-  const view = composerView({ attachments: attachments.length, composing, dictating, hasTypedChar, queued: Boolean(queued) })
+  const view = composerView({
+    attachments: attachments.length,
+    composing,
+    dictating,
+    hasTypedChar,
+    queued: Boolean(queued)
+  })
   const placeholder = useCyclingPlaceholder({
     agent,
     scopeKey,
@@ -172,9 +181,12 @@ export function PortalComposer(props: PortalComposerProps) {
   return (
     <div
       className="portal-composer-body"
+      data-busy={busy ? '' : undefined}
       data-dictating={dictating ? '' : undefined}
       data-empty={empty ? '' : undefined}
       data-expanded={grown || dictating ? '' : undefined}
+      data-payload={hasComposerPayload ? '' : undefined}
+      data-phone-chat={phone ? '' : undefined}
       data-slot="portal-composer-body"
     >
       {view.showQueued && !queuedOverlapsDrawer && (
@@ -183,22 +195,29 @@ export function PortalComposer(props: PortalComposerProps) {
           <span className="truncate">{queued.displayText || queued.text}</span>
         </div>
       )}
-      {view.showAttachments && (
-        <AttachmentList attachments={attachments} onRemove={onRemoveAttachment} portal />
-      )}
+      {view.showAttachments && <AttachmentList attachments={attachments} onRemove={onRemoveAttachment} portal />}
       <div className="portal-composer-add flex items-center" data-slot="composer-leading-actions">
-          <PortalAttachMenu
-            advanced={advanced}
-            disabled={disabled}
-            onInsertText={onInsertText}
-            onOpenUrlDialog={onOpenUrlDialog}
-            onPickFiles={onPickFiles}
-            onPickFilesOrPhotos={onPickFilesOrPhotos}
-            onPickFolders={onPickFolders}
-            onPickImages={onPickImages}
-          />
-          <ContribSlot area={COMPOSER_AREAS.leading} />
-        </div>
+        <PortalAttachMenu
+          advanced={advanced}
+          disabled={disabled}
+          onInsertText={onInsertText}
+          onOpenUrlDialog={onOpenUrlDialog}
+          onPickFiles={onPickFiles}
+          onPickFilesOrPhotos={onPickFilesOrPhotos}
+          onPickFolders={onPickFolders}
+          onPickImages={onPickImages}
+        >
+          {phone ? (
+            <PortalMoreItems
+              autoSpeak={autoSpeak}
+              model={model}
+              onToggleAutoSpeak={onToggleAutoSpeak}
+              profile={profile}
+            />
+          ) : null}
+        </PortalAttachMenu>
+        <ContribSlot area={COMPOSER_AREAS.leading} />
+      </div>
       <div
         className={cn('portal-composer-field')}
         onInputCapture={() => setTouched(true)}
@@ -213,33 +232,34 @@ export function PortalComposer(props: PortalComposerProps) {
       {dictating && (
         <PortalDictationTranscript live={dictation.status === 'recording'} partial={dictation.activity.partial} />
       )}
-        <div className="portal-composer-tools" data-slot="composer-tools">
-          {!hideModelPill && (
-            <div className="portal-composer-model" data-slot="portal-composer-model-slot">
-              <ModelPill disabled={disabled} model={model} />
-              <ReasoningPill disabled={disabled} model={model} />
-            </div>
-          )}
-          {/* Mic · `…` · primary move as one unit: when the lane wraps, the model pill keeps a line
+      <div className="portal-composer-tools" data-slot="composer-tools">
+        {!phone && !hideModelPill && (
+          <div className="portal-composer-model" data-slot="portal-composer-model-slot">
+            <ModelPill disabled={disabled} model={model} />
+            {advanced && <ReasoningPill disabled={disabled} model={model} />}
+          </div>
+        )}
+        {/* Mic · `…` · primary move as one unit: when the lane wraps, the model pill keeps a line
               of its own instead of stranding Send under it. */}
-          <div className="portal-composer-actions">
-            <div className="portal-composer-voice" data-slot="portal-composer-voice">
-              <PortalMicButton
-                disabled={disabled}
-                levelStore={dictation.activity.levelStore}
-                onDictate={() => {
-                  setTouched(true)
-                  onDictate()
-                }}
-                status={dictation.status}
-              />
-              <PortalVoiceOptionsMenu
-                autoSpeak={autoSpeak}
-                disabled={disabled}
-                onToggleAutoSpeak={onToggleAutoSpeak}
-                profile={profile}
-              />
-            </div>
+        <div className="portal-composer-actions">
+          <div className="portal-composer-voice" data-slot="portal-composer-voice">
+            <PortalMicButton
+              disabled={disabled}
+              levelStore={dictation.activity.levelStore}
+              onDictate={() => {
+                setTouched(true)
+                onDictate()
+              }}
+              status={dictation.status}
+            />
+            <PortalVoiceOptionsMenu
+              autoSpeak={autoSpeak}
+              disabled={disabled}
+              onToggleAutoSpeak={onToggleAutoSpeak}
+              profile={profile}
+            />
+          </div>
+          {!phone && (
             <div className="portal-composer-more-slot">
               <PortalMoreMenu
                 autoSpeak={autoSpeak}
@@ -249,26 +269,27 @@ export function PortalComposer(props: PortalComposerProps) {
                 profile={profile}
               />
             </div>
-            <div className="portal-composer-trail flex items-center" data-slot="composer-trailing-actions">
-              <ContribSlot area={COMPOSER_AREAS.actions} />
-              <PortalPrimaryActions
-                busy={busy}
-                canSteer={canSteer}
-                canSubmit={canSubmit}
-                cardWaiting={cardWaiting}
-                disabled={disabled}
-                hasComposerPayload={hasComposerPayload}
-                onQueue={onQueue}
-                onStartConversation={() => {
-                  setTouched(true)
-                  onStartConversation()
-                }}
-                onSteer={onSteer}
-                onStop={onStop}
-              />
-            </div>
+          )}
+          <div className="portal-composer-trail flex items-center" data-slot="composer-trailing-actions">
+            <ContribSlot area={COMPOSER_AREAS.actions} />
+            <PortalPrimaryActions
+              busy={busy}
+              canSteer={canSteer}
+              canSubmit={canSubmit}
+              cardWaiting={cardWaiting}
+              disabled={disabled}
+              hasComposerPayload={hasComposerPayload}
+              onQueue={onQueue}
+              onStartConversation={() => {
+                setTouched(true)
+                onStartConversation()
+              }}
+              onSteer={onSteer}
+              onStop={onStop}
+            />
           </div>
         </div>
+      </div>
       <ContribSlot area={COMPOSER_AREAS.bottom} />
       {region}
     </div>

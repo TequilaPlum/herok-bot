@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { RowButton } from '@/components/ui/row-button'
+import { isBrowserHostedDesktop } from '@/lib/platform'
 import { $lastRoster, botSelectionKey } from '@/plugins/hermes-bots/data'
 import { botsText, useBots } from '@/plugins/hermes-bots/i18n'
 import { displayRequest, type DisplayThumbnail } from '@/plugins/hermes-bots/screen-connection'
@@ -287,6 +288,23 @@ function OverviewAgentScreenPreview({ connectionId, profile }: { connectionId: n
         return b.screen.heroConnecting
     }
   })()
+  if (!running && isBrowserHostedDesktop()) {
+    return (
+      <section className="portal-overview-section" data-section="screen" data-tone={screen.tone}>
+        <button
+          aria-label={`${b.screen.portalTitle}: ${caption}`}
+          className="portal-overview-idle-screen"
+          onClick={() => void screen.open()}
+          type="button"
+        >
+          <Codicon name={screen.tone === 'missing' ? 'cloud-download' : 'device-desktop'} />
+          <span>{b.screen.portalTitle}</span>
+          <span className="portal-overview-screen-caption">{caption}</span>
+          <span aria-hidden>›</span>
+        </button>
+      </section>
+    )
+  }
   const dot = running ? screen.tone : 'idle'
 
   return (

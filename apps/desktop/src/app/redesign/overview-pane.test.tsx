@@ -364,6 +364,22 @@ describe('OverviewPane', () => {
     expect(screenPlugin.frames).not.toHaveBeenCalled()
   })
 
+  it('keeps the stopped screen actionable without a blank desktop preview on web', async () => {
+    document.documentElement.dataset.hermesDesktopHost = 'browser'
+    try {
+      screenPlugin.loaded = true
+      screenPlugin.tone = 'off'
+      setSessions([row('quiet', 'Quiet')])
+      setSelectedStoredSessionId('quiet')
+      const { container } = renderPane()
+      expect(await screen.findByRole('button', { name: `Screen: ${botsText().screen.heroStopped}` })).toBeTruthy()
+      expect(container.querySelector('.portal-overview-screen-preview')).toBeNull()
+      expect(screenPlugin.frames).not.toHaveBeenCalled()
+    } finally {
+      delete document.documentElement.dataset.hermesDesktopHost
+    }
+  })
+
   it('offers a still preview with an honest placeholder when there is no screengrab yet', async () => {
     screenPlugin.loaded = true
     screenPlugin.tone = 'off'

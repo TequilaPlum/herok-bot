@@ -7,6 +7,7 @@ import { $workspaceIsPage, appViewForPath, isOverlayView, SETTINGS_ROUTE } from 
 import { $openSheet, toggleShellSheet } from '@/app/shell/shell-sheet'
 import { useSidebarEdges } from '@/app/shell/titlebar-controls'
 import { TitlebarIcon } from '@/app/shell/titlebar-icon'
+import { useChatHeaderIdentity } from '@/components/chat-header-identity-slot'
 import { toggleLayoutEditMode } from '@/components/pane-shell/edit-mode'
 import { $narrowOverlayPaneIds } from '@/components/pane-shell/narrow-overlay-state'
 import { tabStripVisibleForZone } from '@/components/pane-shell/tree/renderer/strip-visibility'
@@ -31,15 +32,21 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tip } from '@/components/ui/tooltip'
 import { useI18n } from '@/i18n'
+import { ChevronLeft, Info } from '@/lib/icons'
 import { SIMPLE_CHAT_CHIP_HOST_SLOT, simpleChatChipHostId } from '@/lib/simple-chat-chip-host'
 import { canUseHud, toggleHud } from '@/store/hud'
 import { $showsAdvancedChrome } from '@/store/interface-mode'
 import { $sidebarOpen, CHAT_SIDEBAR_PANE_ID, toggleSidebarOpen } from '@/store/layout'
 import { OVERVIEW_PANE_ID } from '@/store/overview-pane'
+import { $selectedStoredSessionId } from '@/store/session'
+import { TILE_PANE_PREFIX } from '@/store/session-focus'
 import { usePortalShell } from '@/store/shell-variant'
 import { $tabStripDefault } from '@/store/tabstrip-prefs'
 
+import { useBotPhoneNavigation } from './bot-phone-navigation'
 import { $widthClass } from './breakpoints'
+import { toggleOverviewPane } from './developer-tool-panel'
+import { useBotMessenger } from './use-bot-messenger'
 import { $pageHasNavToggle } from './page-header'
 import {
   type OverflowTabEntry,
@@ -49,6 +56,52 @@ import {
   PortalTabOverflowChip
 } from './portal-tab-overflow'
 import { classifyPortalZone, isConversationPane, isPageTabPane } from './portal-zone-stripless'
+
+function BotConversationBar({ paneId, title }: { paneId: string; title: string }) {
+  const { locale, t } = useI18n()
+  const selected = useStore($selectedStoredSessionId)
+  const sessionId = paneId.startsWith(TILE_PANE_PREFIX)
+    ? paneId.slice(TILE_PANE_PREFIX.length)
+    : paneId === 'workspace'
+      ? (selected ?? '')
+      : ''
+  const identity = useChatHeaderIdentity({ sessionId, title })
+  const label = identity?.title || title || t.simplifiedAgents.chats
+  const phone = useBotPhoneNavigation()
+  const detail = locale.startsWith('zh') ? '聊天详情' : 'Chat details'
+  const visible = useStore($paneVisible(OVERVIEW_PANE_ID))
+  return (
+    <div className="bot-conversation-bar" data-slot="bot-conversation-bar">
+      {phone.compact ? (
+        <button
+          type="button"
+          aria-label={locale.startsWith('zh') ? '返回消息列表' : 'Back to chats'}
+          onClick={() => (phone.screen === 'chat' ? phone.back() : phone.show('contacts', true))}
+        >
+          <ChevronLeft aria-hidden />
+        </button>
+      ) : (
+        <PortalChatsToggle variant="simple" />
+      )}
+      <h2>
+        {identity?.badge}
+        <span dir="auto">{label}</span>
+      </h2>
+      <button
+        type="button"
+        aria-expanded={visible}
+        aria-label={detail}
+        title={detail}
+        onClick={() => {
+          if (phone.compact) phone.show('details')
+          else toggleOverviewPane(paneId)
+        }}
+      >
+        <Info aria-hidden />
+      </button>
+    </div>
+  )
+}
 
 export function usePortalConversation(paneId: string) {
   const portal = usePortalShell()
@@ -86,6 +139,7 @@ function shouldShowCompactWorkspacePageNav(opts: {
 export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
   const portal = usePortalShell()
   const advanced = useStore($showsAdvancedChrome)
+  const messenger = useBotMessenger()
   const compact = useStore($widthClass) === 'compact'
   const { pathname } = useLocation()
   const page = useStore($workspaceIsPage)
@@ -165,6 +219,18 @@ export const usePortalZoneHeader: ZoneHeaderHook = (node, options) => {
   }
 
   if (zoneKind === 'conversation') {
+    if (messenger) {
+      const pane = options.paneFor(options.active)
+      const title = paneChrome(pane).tabTitleText?.() || pane?.title || ''
+      return {
+        conversationBar: false,
+        conversationHeader: null,
+        headerLeading: <BotConversationBar paneId={options.active} title={title} />,
+        hideNewTab: true,
+        stripless: true,
+        stripVisible: false
+      }
+    }
     if (!advanced) {
       // One chat keeps the lone floating toggle: no top bar, no tabs. Stacked chats (session tabs
       // and Group Chat tabs share this column) use one unified 48px bar with the tab strip and
@@ -475,9 +541,7 @@ export function PortalChatsToggle({ variant = 'chrome' }: { variant?: 'chrome' |
     }
   }
 
-  const icon = (
-    <TitlebarIcon name={compact ? 'menu' : open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
-  )
+  const icon = <TitlebarIcon name={compact ? 'menu' : open ? 'layout-sidebar-left' : 'layout-sidebar-left-off'} />
 
   if (variant === 'simple') {
     return (
@@ -492,6 +556,7 @@ export function PortalChatsToggle({ variant = 'chrome' }: { variant?: 'chrome' |
           onPointerDown={event => event.stopPropagation()}
           type="button"
         >
+          <ChevronLeft aria-hidden className="phone-chat-back hidden" />
           {icon}
         </button>
       </Tip>
