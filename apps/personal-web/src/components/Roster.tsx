@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Bell, Plus, Search, UserRound, X } from 'lucide-react'
-import { prefetchPreviews, previewFor, subscribePreviews } from '../state/chatSnapshots'
+import { bootstrapChats, previewFor, subscribePreviews } from '../state/chatSnapshots'
 import type { Bot } from '../hermes-client/schemas'
 import { name } from './common'
 import { BotAvatar } from './BotAvatar'
@@ -38,7 +38,7 @@ function BotRow({
 }
 export function Roster({ bots, current, unread, count, jump, open }: RosterProps) {
   const [search, set] = useState<string>()
-  useEffect(() => prefetchPreviews(bots.map((b) => b.slug)), [bots])
+  useEffect(() => bootstrapChats(bots.map((b) => b.slug)), [bots])
   const rows = bots.filter((b) => (name(b) + ' ' + b.slug).toLowerCase().includes(search?.trim().toLowerCase() || ''))
   return (
     <aside className="roster" aria-label="助理列表">

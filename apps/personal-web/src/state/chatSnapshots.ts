@@ -30,7 +30,63 @@ const live = new Map<string, Chat>()
 const idle = new Set<Chat>()
 const limit = 128
 const freshMs = 15000
+const cacheKey = 'herok:chat-snapshots:v1'
+const cacheLimit = 30
+const cacheBots = 20
+let saveTimer = 0
 let sequence = 0
+
+function emptySnapshot(): Snapshot {
+  return {
+    messages: [],
+    draft: '',
+    uploads: [],
+    annotations: [],
+    scrollTop: null,
+    conversation: '',
+    busy: false,
+    connected: false,
+    error: ''
+  }
+}
+
+interface CachedBot {
+  conversation: string
+  preview: string
+  messages: Pick<Message, 'id' | 'role' | 'text' | 'timestamp' | 'reply' | 'rowId' | 'messageId'>[]
+}
+
+function scheduleSave() {
+  if (saveTimer || typeof localStorage === 'undefined') return
+  saveTimer = window.setTimeout(() => {
+    saveTimer = 0
+    try {
+      const payload: Record<string, CachedBot> = {}
+      let count = 0
+      for (const [slug, snap] of snapshots) {
+        const saved = snap.messages
+          .filter((m) => !m.streaming && !m.id.startsWith('live-') && m.text.trim())
+          .slice(-cacheLimit)
+          .map(({ id, role, text, timestamp, reply, rowId, messageId }) => ({
+            id,
+            role,
+            text,
+            timestamp,
+            ...(reply ? { reply } : {}),
+            ...(rowId !== undefined ? { rowId } : {}),
+            ...(messageId !== undefined ? { messageId } : {})
+          }))
+        const preview = previews.get(slug) || ''
+        if (!saved.length && !preview) continue
+        payload[slug] = { conversation: snap.conversation, preview, messages: saved }
+        if (++count >= cacheBots) break
+      }
+      localStorage.setItem(cacheKey, JSON.stringify(payload))
+    } catch {
+      // Ignore storage quota or private-mode failures.
+    }
+  }, 250)
+}
 function line(role: Message['role'], text: string, reply?: Reply, images?: Message['images']): Message {
   const id = 'live-' + ++sequence
   return Object.freeze({
@@ -99,17 +155,7 @@ export class Chat {
   private generation = 0
   constructor(profile: string) {
     this.profile = profile
-    this.view = snapshots.get(profile) ?? {
-      messages: [],
-      draft: '',
-      uploads: [],
-      annotations: [],
-      scrollTop: null,
-      conversation: '',
-      busy: false,
-      connected: false,
-      error: ''
-    }
+    this.view = snapshots.get(profile) ?? emptySnapshot()
   }
   read = () => this.view
   connection = () => (this.view.connected ? this.gateway : undefined)
@@ -123,8 +169,16 @@ export class Chat {
     if (patch.messages && (!this.view.busy || patch.draft !== undefined)) {
       const last = patch.messages.findLast((m) => m.text.trim() || m.images?.length)
       setPreview(this.profile, last?.images?.length && !last.text.trim() ? '[图片]' : plainPreview(last?.text || ''))
+      scheduleSave()
     }
     for (const listener of this.listeners) listener()
+  }
+  hydrate = (rows: Session['messages'], conversation: string) => {
+    if (this.view.busy || (!conversation && !rows.length)) return
+    const next = history(rows, this.view.messages)
+    if (next !== this.view.messages || (conversation && conversation !== this.view.conversation)) {
+      this.update({ messages: next, conversation: conversation || this.view.conversation })
+    }
   }
   scroll = (scrollTop: number | null) => {
     this.view = { ...this.view, scrollTop }
@@ -343,14 +397,57 @@ export function chatFor(profile: string) {
   return chat
 }
 export function clearChats() {
+  clearTimeout(saveTimer)
+  saveTimer = 0
   for (const chat of live.values()) chat.close()
   for (const snapshot of snapshots.values()) releaseImages(snapshot.messages)
   snapshots.clear()
   previews.clear()
+  bootstrapped.clear()
+  try {
+    localStorage.removeItem(cacheKey)
+  } catch {
+    // Ignore restricted storage.
+  }
 }
 
 const previews = new Map<string, string>()
 const previewListeners = new Set<() => void>()
+const bootstrapped = new Set<string>()
+try {
+  const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(cacheKey) : null
+  if (raw) {
+    const parsed = JSON.parse(raw) as Record<string, CachedBot>
+    if (parsed && typeof parsed === 'object') {
+      for (const [slug, item] of Object.entries(parsed)) {
+        if (!item || typeof item !== 'object' || !Array.isArray(item.messages)) continue
+        const messages: Message[] = item.messages
+          .filter(
+            (m) =>
+              m &&
+              typeof m.id === 'string' &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              typeof m.text === 'string' &&
+              m.text.trim()
+          )
+          .slice(-cacheLimit)
+          .map((m) => Object.freeze({ ...m, revision: 0 }))
+        if (messages.length) {
+          snapshots.set(slug, {
+            ...emptySnapshot(),
+            messages,
+            lastMessageId: messages.at(-1)?.id,
+            conversation: typeof item.conversation === 'string' ? item.conversation : ''
+          })
+        }
+        if (typeof item.preview === 'string' && item.preview) previews.set(slug, item.preview)
+      }
+    }
+  }
+} catch {
+  // Ignore malformed or inaccessible local cache.
+}
+
 export function subscribePreviews(listener: () => void) {
   previewListeners.add(listener)
   return () => {
@@ -376,6 +473,44 @@ function setPreview(slug: string, text: string) {
   if (previews.get(slug) === text) return
   previews.set(slug, text)
   for (const listener of previewListeners) listener()
+}
+
+export function bootstrapChats(slugs: string[]) {
+  const missing = slugs.filter((slug) => !bootstrapped.has(slug))
+  if (!missing.length) return () => {}
+  let cancelled = false
+  void api('default')
+    .chatBootstrap(cacheLimit)
+    .then(
+      (result) => {
+        if (cancelled) return
+        for (const [slug, data] of Object.entries(result.bots)) {
+          bootstrapped.add(slug)
+          const last = data.messages.at(-1)
+          setPreview(slug, last && displayText(last) ? data.preview : '')
+          const active = live.get(slug)
+          if (active) {
+            active.hydrate(data.messages, data.session_id)
+          } else if (data.messages.length || data.session_id) {
+            const existing = snapshots.get(slug) ?? emptySnapshot()
+            const messages = history(data.messages, existing.messages)
+            snapshots.set(slug, {
+              ...existing,
+              messages,
+              lastMessageId: messages.at(-1)?.id,
+              conversation: data.session_id || existing.conversation
+            })
+          }
+        }
+        scheduleSave()
+      },
+      () => {
+        if (!cancelled) void prefetchPreviews(missing)
+      }
+    )
+  return () => {
+    cancelled = true
+  }
 }
 
 export function prefetchPreviews(slugs: string[]) {

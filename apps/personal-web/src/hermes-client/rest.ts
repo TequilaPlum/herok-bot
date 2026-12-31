@@ -102,6 +102,7 @@ export function api(profile: string) {
   }
   return {
     chatHistory: (limit = 80) => call('chat/history', s.chatHistory, 'GET', undefined, { limit: String(limit) }),
+    chatBootstrap: (limit = 30) => call('chat/bootstrap', s.chatBootstrap, 'GET', undefined, { limit: String(limit) }),
     health: () => call('health', s.health),
     bots: () => call('studio/bots', s.bot.array()),
     presets: () => call('studio/presets', s.presets),

@@ -228,14 +228,19 @@ export const chatHistory = z.object({
   messages: z.array(
     z.object({
       id: str.min(1),
+      row_id: id.nullish(),
       role: z.enum(['user', 'assistant']),
       display_kind: str.nullish(),
+      display_metadata: z.object({ reply_to: reply.nullish().catch(undefined) }).nullish(),
       text: str,
       timestamp: z.number(),
       message_id: str.nullable()
     })
   ),
   preview: str
+})
+export const chatBootstrap = z.object({
+  bots: z.record(str, chatHistory)
 })
 export const approval = z.object({ prompt_id: str, execution_generation: id })
 export const session = z.object({

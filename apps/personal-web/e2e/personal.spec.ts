@@ -938,19 +938,19 @@ test('16 · 助理唤醒前读取历史，切回时复用连接', async ({ page 
     return performance.now() - start
   })
   console.log('cold REST history', elapsed.toFixed(1), 'ms')
-  expect(elapsed).toBeLessThan(500)
+  expect(elapsed).toBeLessThan(200)
   expect(
     await page.evaluate(() =>
       performance.getEntriesByType('resource').some(({ name }) => {
         const url = new URL(name)
         return (
-          url.pathname.endsWith('/chat/history') &&
-          url.searchParams.get('profile') === 'atlas' &&
-          url.searchParams.get('limit') === '80'
+          (url.pathname.endsWith('/chat/bootstrap') && url.searchParams.get('profile') === 'default') ||
+          (url.pathname.endsWith('/chat/history') && url.searchParams.get('profile') === 'atlas')
         )
       })
     )
   ).toBeTruthy()
+  await expect(page.locator('[data-bot=nova] small')).toHaveText('压缩后跟进')
   await expect(active(page)).toHaveAttribute('data-connected', 'false')
   await expect(page.locator('.message')).toHaveCount(2)
   const assistant = page.locator('.message.assistant')
