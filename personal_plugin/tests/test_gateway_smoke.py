@@ -148,6 +148,11 @@ def exercise_personal_api(client, home):
     attached = call("POST", "/studio/bots/ext-bot/attach-plugin", {"force": False})
     assert attached["plugin_enabled"] is True and attached["changed"] is True
     assert call("GET", "/chat/history?profile=ext-bot")["messages"] == []
+    boot = call("GET", "/chat/bootstrap?limit=20")
+    assert set(boot["bots"]) >= {"default", "study-tutor", "coach", "ext-bot"}
+    assert len(boot["bots"]["study-tutor"]["messages"]) == 1
+    assert boot["bots"]["default"]["preview"] == "是否需要介入：当前无异常告警"
+    call("GET", "/chat/bootstrap?profile=coach", status=403)
 
     fact = call("POST", "/memory/shared-core/facts", {"category": "goal", "title": "math", "content": "exam"})
     event = call("POST", "/memory/shared-core/events", {"title": "final", "event_time": "2032-03-02T10:00:00Z"})

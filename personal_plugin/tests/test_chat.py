@@ -97,3 +97,58 @@ def test_triggers_never_replace_proactive_reply_in_history_preview_or_memory():
     cursors = {}
     assert [line.split(': ', 1)[1] for line in _dialogue(sessions, cursors)] == expected
     assert _dialogue(sessions, cursors) == []
+
+
+def test_sqlite_bootstrap_reads_lineage_filters_triggers_and_enforces_default_scope(tmp_path):
+    import json
+    import sqlite3
+
+    from personal_plugin.dashboard.chat import bootstrap_histories
+    from personal_plugin.studio.blueprints import generate_blueprint
+    from personal_plugin.studio.forge import forge_bot
+
+    # Default bot with compressed lineage, quote metadata, and synthetic triggers
+    db = tmp_path / "state.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, title TEXT, parent_session_id TEXT, started_at REAL)"
+    )
+    conn.execute(
+        "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, content TEXT, "
+        "timestamp REAL, display_kind TEXT, display_metadata TEXT, active INTEGER DEFAULT 1, _compressed_summary INTEGER DEFAULT 0)"
+    )
+    conn.execute("INSERT INTO sessions VALUES ('root', 'desktop', 'Bot Chat', NULL, 100)")
+    conn.execute("INSERT INTO sessions VALUES ('tip', 'desktop', NULL, 'root', 200)")
+    reply = json.dumps({"reply_to": {"author": "assistant", "excerpt": "第一段", "row_id": 2}})
+    rows = [
+        ("root", "user", "[Cronjob \"daily\"]", 101, "internal_notification", None, 1, 0),
+        ("root", "assistant", "第一段结论", 102, None, None, 1, 0),
+        ("tip", "user", "【系统巡检日报】原始数据", 201, None, None, 1, 0),
+        ("tip", "user", "展开说明", 202, "user", reply, 1, 0),
+        ("tip", "assistant", "**最终报告**", 203, None, None, 1, 0),
+    ]
+    conn.executemany(
+        "INSERT INTO messages (session_id, role, content, timestamp, display_kind, display_metadata, active, _compressed_summary) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        rows,
+    )
+    conn.commit()
+    conn.close()
+
+    bp = generate_blueprint("饮食管理", "custom")
+    forge_bot(tmp_path, bp)
+
+    result = bootstrap_histories(tmp_path, limit=30)
+    default_chat = result["bots"]["default"]
+    assert default_chat["root_session_id"] == "root" and default_chat["session_id"] == "tip"
+    assert [m["text"] for m in default_chat["messages"]] == ["第一段结论", "展开说明", "**最终报告**"]
+    assert default_chat["messages"][1]["display_metadata"]["reply_to"]["excerpt"] == "第一段"
+    assert default_chat["preview"] == "最终报告"
+
+    new_bot = result["bots"][bp.slug]
+    assert len(new_bot["messages"]) == 1 and new_bot["messages"][0]["role"] == "assistant"
+
+    import pytest
+
+    with pytest.raises(PermissionError):
+        bootstrap_histories(tmp_path / "profiles" / bp.slug, limit=30)

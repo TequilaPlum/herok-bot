@@ -42,15 +42,22 @@ def is_synthetic_trigger(role: str, text: str) -> bool:
     )
 
 
-def _display_text(row: SessionMessage) -> str:
-    if row.role not in ("user", "assistant"):
+def clean_display_text(role: str, text: str, display_kind: str | None = None) -> str:
+    if role not in ("user", "assistant"):
+        return ""
+    if display_kind == "hidden":
+        return ""
+    if role == "user" and display_kind and display_kind != "user":
         return ""
     # The SDK display view still includes model handoffs. A carrier can end with a real user ask.
-    text = row.text
-    if row.role == "user" and text.lstrip().startswith(_SUMMARY):
+    if role == "user" and text.lstrip().startswith(_SUMMARY):
         marker = "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---"
         text = text.partition(marker)[2].lstrip()
-    return "" if is_synthetic_trigger(row.role, text) else text
+    return "" if is_synthetic_trigger(role, text) else text
+
+
+def _display_text(row: SessionMessage) -> str:
+    return clean_display_text(row.role, row.text)
 
 
 def messages_for_chat(
