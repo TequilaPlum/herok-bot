@@ -1,225 +1,214 @@
-<p align="center">
-  <a href="https://hermesagent.com/"><img src="assets/banner.png" alt="Hermes Agent" width="100%"></a>
-</p>
-
-<h1 align="center">Hermes Agent ☤</h1>
+<h1 align="center">Herok Bot</h1>
 
 <p align="center">
-  <strong>能不断自我改进的 AI 智能体，来自 <a href="https://nousresearch.com">Nous Research</a></strong>
+  <strong>Hermes Agent 内核 × Grok Bot 体验</strong><br>
+  一款开源、可自托管的个人多 AI 助理工作台：具备跨 Bot 自主记忆提炼、135 KiB 轻量级 Grok 风格 PC/移动端 PWA，以及严格解耦的零入侵插件架构。
 </p>
 
 <p align="center">
-  <a href="https://hermesagent.com/">hermesagent.com</a> ·
-  <a href="https://hermesagent.com/docs/">文档</a> ·
-  <a href="https://discord.gg/NousResearch">Discord</a> ·
-  <a href="LICENSE">MIT</a>
+  <a href="README.md">English</a> ·
+  <strong>简体中文</strong> ·
+  <a href="docs/herok/ARCHITECTURE_PHILOSOPHY.md">架构理念白皮书</a> ·
+  <a href="personal_plugin/README.md">插件接口文档</a> ·
+  <a href="apps/personal-web/README.md">前端说明</a>
 </p>
 
-<p align="center" dir="ltr">
-  <a href="https://apps.apple.com/us/app/hermes-agent-by-nous-research/id6807440627"><img src="assets/app-store-badge.svg" height="40" alt="在 App Store 下载 iPhone 版 Hermes Agent"></a>&nbsp;
-  <a href="https://play.google.com/store/apps/details?id=ai.nousresearch.hermes.mobile"><img src="assets/google-play-badge.png" width="134" height="40" alt="在 Google Play 下载 Android 版 Hermes Agent"></a>
+<p align="center">
+  <img src="https://img.shields.io/badge/Kernel-Hermes%20Agent-111827?style=flat-square" alt="Hermes Agent Kernel">
+  <img src="https://img.shields.io/badge/上游代码补丁-仅%203%20个文件-10b981?style=flat-square" alt="仅 3 个上游代码补丁">
+  <img src="https://img.shields.io/badge/前端包体-135%20KiB%20gzip-3b82f6?style=flat-square" alt="135 KiB gzip">
+  <img src="https://img.shields.io/badge/切%20Bot%20中位数-16.5%20ms-8b5cf6?style=flat-square" alt="16.5 ms 切换">
+  <img src="https://img.shields.io/badge/自动化验收-98%20后端%20%2B%2018%20E2E-f59e0b?style=flat-square" alt="98 后端 + 18 E2E">
+  <img src="https://img.shields.io/badge/License-MIT-64748b?style=flat-square" alt="MIT License">
 </p>
 
-<p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.es.md">Español</a> · <strong>简体中文</strong> · <a href="README.ur-pk.md">اردو</a></p>
+<p align="center">
+  <img src="docs/herok/screenshots/desktop-memory-inspector.png" alt="Herok Bot 桌面端三栏界面：12 款专属助理形象、Markdown 排版与右侧跨 Bot 记忆面板" width="100%">
+</p>
 
-Hermes 会记住你的偏好，检索过去的对话，并将复杂任务的处理方法整理成可复用的技能。你可以在电脑或服务器上运行 Hermes，随时用手机继续对话。
+---
 
-<details>
-<summary><strong>Hermes 能做什么？</strong></summary>
+## 为什么做 Herok Bot？
 
-支持任意模型——[Nous Portal](https://portal.nousresearch.com)、[OpenRouter](https://openrouter.ai)（200+ 模型）、[NVIDIA NIM](https://build.nvidia.com)（Nemotron）、[小米 MiMo](https://platform.xiaomimimo.com)、[z.ai/GLM](https://z.ai)、[Kimi/Moonshot](https://platform.moonshot.ai)、[MiniMax](https://www.minimax.io)、[Hugging Face](https://huggingface.co)、OpenAI，或自定义端点。使用 `hermes model` 即可切换——无需改代码，无锁定。
+**Herok Bot** 取名自 **Hermes** 与 **Grok** 的融合：
+
+- **Hermes**（[`NousResearch/hermes-agent`](https://github.com/NousResearch/hermes-agent)）：成熟的开源多档案 Agent 内核，具备工具生态、定时自动化、技能自进化与严格的 Prompt Prefix Cache 工程纪律。
+- **Grok Bot**：克制、流畅、面向日常高频使用的 PC 三栏 + 手机双屏多助理交互体验，让多个专业助理像真实团队一样安静协作。
+
+在魔改开源 Agent 的过程中，最常见的陷阱就是「头疼医头、脚疼医脚」：直接往核心仓库和巨石桌面端里堆补丁，很快就会导致上游无法升级、前端越来越重、多 Bot 记忆割裂。**Herok Bot v2 用强约束的三层解耦架构彻底终结了这个问题**：
+
+1. **纯官方 SDK 插件层（`personal_plugin/`）**—— 跨 Bot 自主记忆提炼引擎、团队事件总线、Bot 工作室、协作简报、主动消息分流、Web Push 与四平台信息源连接器全部封装为标准插件，**0 处私有核心导入**。
+2. **独立极速前端层（`apps/personal-web/`）**—— 独立 React 19 + TypeScript + Vite PWA，入口包体仅 **135.4 KiB gzip**（相比上游 Desktop ~2.82 MiB 缩小 95%），内置边界检查脚本，完全不入侵上游 Desktop/CLI。
+3. **硬门禁补丁预算（`patches/manifest.yaml`）**—— 通过 CI 门禁将上游文件改动锁死在预算内（`max_upstream_files: 5`，当前核心代码补丁仅 3 个文件），每个补丁必须声明退出条件，随时 5 分钟无痛 `rebase upstream/main`。
+
+完整工程理念请参阅 [**架构与工程理念白皮书**](docs/herok/ARCHITECTURE_PHILOSOPHY.md)。
+
+---
+
+## 界面与场景案例
 
 <table>
-<tr><td><b>真正的终端界面</b></td><td>完整的 TUI，支持多行编辑、斜杠命令自动补全、对话历史、中断重定向和流式工具输出。</td></tr>
-<tr><td><b>随你所在</b></td><td>Telegram、Discord、Slack、WhatsApp、Signal 和 CLI——全部从单个网关进程运行。语音备忘录转写、跨平台对话连续性。</td></tr>
-<tr><td><b>闭环学习</b></td><td>代理管理记忆并定期自我提醒。复杂任务后自动创建技能。技能在使用中自我改进。FTS5 会话搜索配合 LLM 摘要实现跨会话回溯。<a href="https://github.com/plastic-labs/honcho">Honcho</a> 辩证式用户建模。兼容 <a href="https://agentskills.io">agentskills.io</a> 开放标准。</td></tr>
-<tr><td><b>定时自动化</b></td><td>内置 cron 调度器，支持向任何平台投递。日报、夜间备份、周审计——全部用自然语言描述，无人值守运行。</td></tr>
-<tr><td><b>委派与并行</b></td><td>生成隔离子代理处理并行工作流。编写 Python 脚本通过 RPC 调用工具，将多步管道压缩为零上下文开销的轮次。</td></tr>
-<tr><td><b>随处运行</b></td><td>六种终端后端——本地、Docker、SSH、Daytona、Singularity 和 Modal。Daytona 和 Modal 提供 Serverless 持久化——代理环境空闲时休眠、按需唤醒，空闲期间几乎零成本。$5 VPS 或 GPU 集群都能跑。</td></tr>
-<tr><td><b>研究就绪</b></td><td>批量轨迹生成、轨迹压缩——用于训练下一代工具调用模型。</td></tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/herok/screenshots/desktop-dark-chat.png" alt="深色模式主动报告与内联图表" width="100%">
+      <br><sub><b>纯净主动推送与 12 款专属形象（深色）</b>—— 自动隐藏底层定时任务/监控触发指令，只呈现干净的助理汇报与内联图表。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/herok/screenshots/desktop-light-theme.png" alt="浅色主题三栏桌面端" width="100%">
+      <br><sub><b>深浅双主题与高识别度视觉体系</b>—— 12 套色彩、轮廓与表情各异的助理形象，跨侧栏、顶部与详情面板一致。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/herok/screenshots/quote-annotations.png" alt="选区引用与多条批注暂存栏" width="100%">
+      <br><sub><b>T3 Code 风格选区引用与跨段批注</b>—— 划选任意消息即可结构化引用回复，或暂存多条定向批注后一次性发出。</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/herok/screenshots/connect-apps.png" alt="连接应用弹窗与四大平台信息源" width="100%">
+      <br><sub><b>连接应用与自媒体信息源</b>—— 统一管理官方 OAuth 应用连接器，内置 X / Reddit / 哔哩哔哩 / 抖音共享缓存抓取。</sub>
+    </td>
+  </tr>
 </table>
 
-</details>
+<p align="center">
+  <img src="docs/herok/screenshots/mobile-chat.png" alt="Herok Bot 移动端聊天界面" width="32%">&nbsp;&nbsp;
+  <img src="docs/herok/screenshots/mobile-inspector.png" alt="Herok Bot 移动端助理详情抽屉" width="32%">
+  <br><sub><b>移动端原生感双屏 PWA</b>—— 列表与聊天平滑切换，支持 Markdown 表格、图片灯箱下载与离线 Web Push 通知。</sub>
+</p>
 
-## 快速安装
+---
 
-<table dir="ltr">
-<tr>
-  <td width="33%" align="center" valign="top">
-    <a href="https://hermesagent.com/desktop#downloads"><img src="assets/install-desktop.svg" width="32" height="32" alt=""><br><strong>Hermes Desktop</strong></a>
-    <p dir="auto">在 macOS、Windows 或 Linux 上使用桌面应用。</p>
-    <a href="https://hermesagent.com/desktop#downloads"><strong>下载桌面版 →</strong></a>
-  </td>
-  <td width="33%" align="center" valign="top">
-    <a href="#hermes-cli"><img src="assets/install-cli.svg" width="32" height="32" alt=""><br><strong>Hermes CLI</strong></a>
-    <p dir="auto">使用终端、运行脚本或通过 SSH 连接。</p>
-    <a href="#hermes-cli"><strong>安装命令行工具 →</strong></a>
-  </td>
-  <td width="33%" align="center" valign="top">
-    <a href="https://hermesagent.com/mobile#download"><img src="assets/install-mobile.svg" width="32" height="32" alt=""><br><strong>Hermes Mobile</strong></a>
-    <p dir="auto">在 iPhone 或 Android 上继续对话。</p>
-    <a href="https://hermesagent.com/mobile#download"><strong>下载移动版 →</strong></a>
-  </td>
-</tr>
-</table>
+## 核心特性
 
-### Hermes CLI
+### 1. AI-Native 跨 Bot 自主记忆提炼
+- **三层记忆架构**：`SharedCore`（跨助理共享事实 + 到期自动清理的关键日程）、`TeamEventBus`（带 TTL 与已读状态的跨助理事件总线）、`PrivateMemory`（单助理可回滚私有知识账本）。
+- **零人工维护自动提炼**：接入 `Plugin.idle_task` 与每 3 轮对话增量触发，自动从各助理历史对话和旧记忆中提炼高价值共享事实，新旧 Bot 均无需修改 `SOUL.md` 即可获得团队协作视角。
+- **零闲置耗费 & 保护提示词缓存**：无新消息时零模型调用；绝不在会话中途篡改系统提示词，确保 Prompt Prefix Cache 命中率；删除/撤回的事实会写入墓碑，防止后续自动提炼反复复活。
+- **完全透明可控**：在右侧「记忆」面板可随时查看提炼状态、点击「立即提炼」、编辑、版本回滚或一键撤回。
+
+### 2. 秒级切 Bot（历史读取与代理启动彻底解耦）
+- 切换助理时通过只读 REST 接口（`/chat/history`）直接加载历史消息与 Markdown，无需等待 WebSocket 握手或 Agent 冷启动。
+- 后台维护最近 3 个活跃助理的 WebSocket LRU 热连接池（30 秒空闲宽限期），兼顾秒开与低资源占用。
+
+### 3. 消费级聊天交互打磨
+- **隐藏机器触发噪声**：定时任务、后台进程回执与监控触发提示词在聊天视图、侧栏预览与记忆提炼三处统一过滤，用户看到的永远是干净的主动消息。
+- **专注的 `+` 号菜单**：聚焦真实文件/图片上传（支持粘贴、拖拽与移除）和「委派给其他助理」，不把定时任务做成繁琐表单——想设例行任务，直接跟助理说一句话即可。
+- **Bot 电脑实时预览**：右侧面板原生接入 `display.status` / `thumbnail` / `start` / `stop`，随时查看并启停助理的云端桌面。
+- **四平台只读信息源**：统一封装 **X (Twitter)**、**Reddit**、**哔哩哔哩**、**抖音** 内容提取、跨 Bot 共享缓存与订阅去重。
+
+---
+
+## 实测性能与门禁指标
+
+以下数据均由统一验收脚本 [`scripts/verify_personal.py`](scripts/verify_personal.py)（`just verify-personal`）在真实多档案隔离网关 + Chromium 下实测产出：
+
+| 验收维度 | Herok Bot v2 实测值 | 门禁预算 / 对比基线 |
+|---|---:|---|
+| 上游核心代码补丁 | **3 个文件**（`approval/smart.py`、`cron/scheduler_delivery.py`、`justfile`） | 总计 `≤ 5` 个上游文件 |
+| 插件私有核心导入 | **0** | `0`（纯官方 SDK 边界） |
+| 前端入口 JS（gzip） | **135.4 KiB** | `< 350 KiB`（对比 Desktop ~2.82 MiB） |
+| 助理切换中位数 | **16.5 ms** | `< 150 ms` |
+| 冷切换渲染耗时（模拟 2.5 s 代理启动延迟） | **363.7 ms** | 读写解耦秒级首屏 |
+| 120 条长会话流式帧间隔 P95 | **16.7 ms** | `< 50 ms` |
+| 流式输出时历史消息 DOM 变更次数 | **0** | `0` |
+| 自动化测试覆盖 | **98 项后端 + 18 项 Playwright E2E** | 五大门禁全绿 |
+
+---
+
+## 两分钟本地一键体验
+
+在完全隔离的临时目录中启动完整体验环境（不会触碰本机 `~/.hermes`，也无需配置付费 API Key）：
 
 ```bash
-curl -fsSL https://hermesagent.com/install.sh | bash
+git clone https://github.com/TequilaPlum/herok-bot.git
+cd herok-bot
+
+# 启动隔离演示网关（内置 3 个助理 + 4 平台信息源 + personal-web 界面）
+scripts/run-in-hermes-env python -m personal_plugin.quickstart --demo
 ```
 
-支持 Linux、macOS 和 WSL2。安装程序会自动处理平台特定的配置。
-
-> **Android / Termux：** aarch64 设备可使用预发布的 APT 软件包，其中包含 Python、Node.js 和 TUI。请按照 [Termux 指南](https://hermesagent.com/docs/getting-started/termux)安装，不要使用桌面和服务器的安装脚本。
->
-> **Windows：** 在 PowerShell 中运行：
-> ```powershell
-> iex (irm https://hermesagent.com/install.ps1)
-> ```
-> 安装完成后，可能需要重启终端，然后运行 `hermes` 开始对话。
-
-安装后：
+运行无头冒烟测试或完整五项架构门禁：
 
 ```bash
-source ~/.bashrc    # 重新加载 shell（或: source ~/.zshrc）
-hermes              # 开始对话！
+# 快速端到端冒烟验证
+scripts/run-in-hermes-env python -m personal_plugin.quickstart --smoke
+
+# 完整五项门禁：补丁预算 / SDK 边界 / 98 项后端测试 / 前端构建 / 18 项浏览器 E2E
+just verify-personal
 ```
+
+> **国内镜像提示**：若本机 `~/.pip/pip.conf` 指向缺少 `upload-time` 元数据的镜像源，请在命令前加上 `UV_DEFAULT_INDEX=https://pypi.org/simple`。
 
 ---
 
-## 快速入门
+## 自托管生产部署（Caddy 零侵入共存）
+
+Herok Bot 可直接复用你现有的 `~/.hermes` 多档案目录与数据，无需迁移、不会覆盖原生 Hermes Desktop 或 CLI：
+
+1. **在档案的 `config.yaml` 中启用插件**：
+   ```yaml
+   plugins:
+     enabled:
+       - hermes-personal
+   ```
+   将 `personal_plugin/` 软链至 `~/.hermes/plugins/hermes-personal`（或运行 `python -m personal_plugin.install_dev`）。
+
+2. **构建前端静态产物（`apps/personal-web/dist/`）**：
+   ```bash
+   cd apps/personal-web
+   pnpm install --ignore-workspace --frozen-lockfile
+   pnpm run build
+   ```
+
+3. **配置 Caddy 同源反向代理**：
+   ```caddyfile
+   bot.example.com {
+       encode zstd gzip
+
+       @api path /api/* /auth/* /ws /ws/*
+       handle @api {
+           reverse_proxy 127.0.0.1:9119
+       }
+
+       handle {
+           root * /opt/herok-bot/apps/personal-web/dist
+           try_files {path} /index.html
+           file_server
+       }
+   }
+   ```
+
+---
+
+## 同步上游 Hermes Agent
+
+得益于三层解耦与 [`patches/manifest.yaml`](patches/manifest.yaml) 补丁预算门禁，同步上游更新只需三条命令：
 
 ```bash
-hermes              # 交互式 CLI — 开始对话
-hermes model        # 选择 LLM 提供商和模型
-hermes tools        # 配置启用的工具
-hermes config set   # 设置单个配置项
-hermes gateway      # 启动消息网关（Telegram、Discord 等）
-hermes setup        # 运行完整设置向导（一次性配置所有内容）
-hermes claw migrate # 从 OpenClaw 迁移（如果来自 OpenClaw）
-hermes update       # 更新到最新版本
-hermes doctor       # 诊断问题
+git remote add upstream https://github.com/NousResearch/hermes-agent.git
+git fetch upstream
+git rebase upstream/main
+just verify-personal
 ```
 
-📖 **[完整文档 →](https://hermesagent.com/docs/)**
-
 ---
 
-## 省去到处收集 API Key — Nous Portal
+## 目录结构
 
-Hermes 始终允许你使用任意服务商，这点不会改变。但如果你不想为模型、网页搜索、图像生成、TTS、云浏览器分别去申请五个不同的 API Key，**[Nous Portal](https://portal.nousresearch.com)** 用一个订阅就能覆盖全部：
-
-- **300+ 模型** — 用 `/model <name>` 随时切换
-- **Tool Gateway** — 网页搜索、图像生成（FAL）、文本转语音（OpenAI）、云浏览器（Browser Use），全部通过订阅托管。无需额外注册任何账户。
-
-全新安装时一条命令即可：
-
-```bash
-hermes setup --portal
+```text
+herok-bot/
+├── personal_plugin/           # Layer 1：纯 SDK 插件（记忆提炼、Bot 工作室、协作、主动推送、四平台连接器）
+├── apps/personal-web/         # Layer 2：独立 Grok 风格 React 19 + Vite PWA 与 18 项 Playwright E2E
+├── patches/                   # Layer 3：上游补丁预算清单与历史差异审计
+├── scripts/verify_personal.py # 统一五项验收门禁（just verify-personal）
+├── docs/herok/                # 架构理念白皮书与公开案例截图
+└── ...                        # 干净的 NousResearch/hermes-agent 上游内核
 ```
 
-它会通过 OAuth 登录、把 Nous 设为推理服务商，并启用 Tool Gateway。随时用 `hermes portal info` 查看路由状态。完整说明见 [Tool Gateway 文档](https://hermesagent.com/docs/user-guide/features/tool-gateway)。
-
-你随时可以按工具单独切回自己的 API Key — Gateway 是按工具粒度生效的，不是一刀切。
-
 ---
 
-## CLI 与消息平台 快速对照
+## 致谢与协议
 
-Hermes 有两种入口：用 `hermes` 启动终端 UI，或运行网关从 Telegram、Discord、Slack、WhatsApp、Signal 或 Email 与之对话。进入对话后，许多斜杠命令在两种界面中通用。
-
-| 操作 | CLI | 消息平台 |
-|------|-----|----------|
-| 开始对话 | `hermes` | 运行 `hermes gateway setup` + `hermes gateway start`，然后给机器人发消息 |
-| 开始新对话 | `/new` 或 `/reset` | `/new` 或 `/reset` |
-| 更换模型 | `/model [provider:model]` | `/model [provider:model]` |
-| 设置人格 | `/personality [name]` | `/personality [name]` |
-| 重试或撤销上一轮 | `/retry`、`/undo` | `/retry`、`/undo` |
-| 压缩上下文 / 查看用量 | `/compress`、`/usage`、`/insights [--days N]` | `/compress`、`/usage`、`/insights [days]` |
-| 浏览技能 | `/skills` 或 `/<skill-name>` | `/skills` 或 `/<skill-name>` |
-| 中断当前工作 | `Ctrl+C` 或发送新消息 | `/stop` 或发送新消息 |
-| 平台特定状态 | `/platforms` | `/status`、`/sethome` |
-
-完整命令列表请参阅 [CLI 指南](https://hermesagent.com/docs/user-guide/cli) 和 [消息网关指南](https://hermesagent.com/docs/user-guide/messaging)。
-
----
-
-## 文档
-
-所有文档位于 **[hermesagent.com/docs](https://hermesagent.com/docs/)**：
-
-| 章节 | 内容 |
-|------|------|
-| [快速开始](https://hermesagent.com/docs/getting-started/quickstart) | 安装 → 设置 → 2 分钟内开始首次对话 |
-| [CLI 使用](https://hermesagent.com/docs/user-guide/cli) | 命令、快捷键、人格、会话 |
-| [配置](https://hermesagent.com/docs/user-guide/configuration) | 配置文件、提供商、模型、所有选项 |
-| [消息网关](https://hermesagent.com/docs/user-guide/messaging) | Telegram、Discord、Slack、WhatsApp、Signal、Home Assistant |
-| [安全](https://hermesagent.com/docs/user-guide/security) | 命令审批、DM 配对、容器隔离 |
-| [工具与工具集](https://hermesagent.com/docs/user-guide/features/tools) | 40+ 工具、工具集系统、终端后端 |
-| [技能系统](https://hermesagent.com/docs/user-guide/features/skills) | 过程记忆、技能中心、创建技能 |
-| [记忆](https://hermesagent.com/docs/user-guide/features/memory) | 持久记忆、用户画像、最佳实践 |
-| [MCP 集成](https://hermesagent.com/docs/user-guide/features/mcp) | 连接任意 MCP 服务器扩展能力 |
-| [定时调度](https://hermesagent.com/docs/user-guide/features/cron) | 定时任务与平台投递 |
-| [上下文文件](https://hermesagent.com/docs/user-guide/features/context-files) | 影响每次对话的项目上下文 |
-| [架构](https://hermesagent.com/docs/developer-guide/architecture) | 项目结构、代理循环、关键类 |
-| [贡献](https://hermesagent.com/docs/developer-guide/contributing) | 开发设置、PR 流程、代码风格 |
-| [CLI 参考](https://hermesagent.com/docs/reference/cli-commands) | 所有命令和标志 |
-| [环境变量](https://hermesagent.com/docs/reference/environment-variables) | 完整环境变量参考 |
-
----
-
-## 从 OpenClaw 迁移
-
-如果你来自 OpenClaw，Hermes 可以自动导入你的设置、记忆、技能和 API 密钥。
-
-**首次安装时：** 安装向导（`hermes setup`）会自动检测 `~/.openclaw` 并在配置开始前提供迁移选项。
-
-**安装后任意时间：**
-
-```bash
-hermes plugins install agent-importers  # 一次即可：支持 OpenClaw、Claude Code、Codex 和 Cursor
-hermes claw migrate              # 交互式迁移（完整预设）
-hermes claw migrate --dry-run    # 预览将要迁移的内容
-hermes claw migrate --preset user-data   # 仅迁移用户数据，不含密钥
-hermes claw migrate --overwrite  # 覆盖已有冲突
-```
-
-导入内容：
-- **SOUL.md** — 人格文件
-- **记忆** — MEMORY.md 和 USER.md 条目
-- **技能** — 用户创建的技能 → `~/.hermes/skills/openclaw-imports/`
-- **命令白名单** — 审批模式
-- **消息设置** — 平台配置、允许用户、工作目录
-- **API 密钥** — 白名单中的密钥（Telegram、OpenRouter、OpenAI、Anthropic、ElevenLabs）
-- **TTS 资产** — 工作区音频文件
-- **工作区指令** — AGENTS.md（使用 `--workspace-target`）
-
-使用 `hermes claw migrate --help` 查看所有选项，或使用 `openclaw-migration` 技能进行交互式代理引导迁移（含干运行预览）。
-
----
-
-## 贡献
-
-欢迎贡献！请参阅 [贡献指南](https://hermesagent.com/docs/developer-guide/contributing) 了解开发设置、代码风格和 PR 流程。
-
-PM 引导、Python 3.14 测试环境和规范验证命令见
-[开发环境配置](CONTRIBUTING.md#development-setup)。
-
----
-
-## 社区
-
-- 💬 [Discord](https://discord.gg/NousResearch)
-- 📚 [技能中心](https://agentskills.io)
-- 🐛 [问题反馈](https://github.com/NousResearch/hermes-agent/issues)
-- 💡 [讨论区](https://github.com/NousResearch/hermes-agent/discussions)
-- 🔌 [HermesClaw](https://github.com/AaronWong1999/hermesclaw) — 社区微信桥接：在同一微信账号上运行 Hermes Agent 和 OpenClaw。
-
----
-
-## 许可证
-
-MIT — 详见 [LICENSE](LICENSE)。
-
-由 [Nous Research](https://nousresearch.com) 构建。
+- 内核基于 [Nous Research](https://nousresearch.com) 开源的 [**Hermes Agent**](https://github.com/NousResearch/hermes-agent)。
+- 交互与界面美学致敬 **Grok Bot** 与 **T3 Code**。
+- 本项目沿用 [MIT License](LICENSE) 开源协议。
