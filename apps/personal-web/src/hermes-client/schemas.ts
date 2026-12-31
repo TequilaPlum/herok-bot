@@ -47,7 +47,14 @@ export const blueprint = z.object({
   approval_policy: z.enum(['ask', 'read-only']),
   shared_memory_tags: list,
   share_targets: list,
-  proactive_triggers: z.array(z.object({ title: str, schedule: str, enabled: flag }))
+  proactive_triggers: z.array(z.object({ title: str, schedule: str, enabled: flag })),
+  opening_greeting: str.optional()
+})
+export const attachPlugin = z.object({
+  slug: str,
+  plugin_enabled: flag,
+  changed: flag,
+  disabled: flag.optional()
 })
 export const bot = z.object({
   slug: str,
@@ -55,7 +62,8 @@ export const bot = z.object({
   blueprint: blueprint.nullable(),
   has_soul: flag,
   skills_count: id,
-  trigger_count: id
+  trigger_count: id,
+  plugin_enabled: flag.optional()
 })
 export type Bot = z.infer<typeof bot>
 export type Blueprint = z.infer<typeof blueprint>

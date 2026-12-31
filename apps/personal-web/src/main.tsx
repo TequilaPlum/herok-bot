@@ -4,7 +4,7 @@ import { ChevronLeft, PanelRight } from 'lucide-react'
 import { api, authExpired, login, Unauthorized } from './hermes-client/rest'
 import { clearChats } from './state/chatSnapshots'
 import { usePreferences, type Preferences } from './state/preferences'
-import { Form, name, report, useData } from './components/common'
+import { clearProblem, Form, name, report, useData } from './components/common'
 import { Modal, Problem } from './components/controls'
 import { AvatarRoster, BotAvatar } from './components/BotAvatar'
 import { Roster } from './components/Roster'
@@ -44,6 +44,7 @@ function Workspace({ prefs }: { prefs: Preferences }) {
     setHash(next)
     inspect(false)
     show(undefined)
+    clearProblem()
   }
   const jump = (target: string) => navigate('chat', target)
   useEffect(() => {

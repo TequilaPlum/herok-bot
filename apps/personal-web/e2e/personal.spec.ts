@@ -13,6 +13,7 @@ test('1 · 蓝图创建和干净克隆', async ({ page }) => {
   await button(page, '创建助理').click()
   await expect(active(page)).toHaveAttribute('data-profile', 'study-tutor')
   await expect(active(page)).toHaveAttribute('data-connected', 'true')
+  await expect(page.locator('.assistant').first()).toContainText('数学导师')
   await send(page, '源助理的私有对话')
   await expect(page.locator('.assistant').last()).toContainText('done')
   await tab(page, '记忆')

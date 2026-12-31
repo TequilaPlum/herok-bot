@@ -438,6 +438,12 @@ main {
   margin: 10px 0 5px;
   color: var(--ink);
 }
+.connecting-hint {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .divider {
   align-self: center;
   border-radius: 99px;

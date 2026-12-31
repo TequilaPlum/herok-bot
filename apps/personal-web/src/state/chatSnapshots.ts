@@ -136,11 +136,11 @@ export class Chat {
     const version = this.generation
     try {
       const result = await api(this.profile).chatHistory(80)
-      if (version !== this.generation || !result.session_id) return
+      if (version !== this.generation || (!result.session_id && !result.messages.length)) return
       this.loadedAt = Date.now()
       this.update({
         messages: history(result.messages, this.view.messages),
-        conversation: result.session_id
+        conversation: result.session_id || this.view.conversation
       })
     } catch {
       // A server mid-upgrade can still supply the display transcript via the gateway.

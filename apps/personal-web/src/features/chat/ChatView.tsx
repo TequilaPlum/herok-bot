@@ -176,11 +176,12 @@ export function ChatView(props: ChatProps) {
       </div>
       <div className="scroll" data-testid="messages" ref={area}>
         <div className="thread">
-          {!view.messages.length && view.connected && (
+          {!view.messages.length && (
             <div className="empty">
               <BotAvatar slug={bot.slug} size={64} />
               <h2>{name(bot)}</h2>
               <p>{bot.blueprint?.role_summary || '今天想先做什么？'}</p>
+              {!view.connected && <small className="connecting-hint">正在连接助理…</small>}
             </div>
           )}
           {view.messages.map((m, i) => (

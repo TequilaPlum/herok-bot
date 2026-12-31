@@ -1,13 +1,15 @@
-import type { ZodType } from 'zod'
+import type { z, ZodType } from 'zod'
 import * as s from './schemas'
 
 export const authExpired = new EventTarget()
 export class Unauthorized extends Error {}
+export class PluginNotFound extends Error {}
 export class SourceError extends Error {
   constructor(readonly problem: s.ConnectorError) {
     super(problem.user_action)
   }
 }
+const attaching = new Map<string, Promise<z.infer<typeof s.attachPlugin> | null>>()
 async function request<T>(url: string, schema: ZodType<T>, method = 'GET', body?: unknown, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(
     body instanceof FormData || url.includes('/connectors/') || url.includes('/distill/run') ? 120000 : 20000
@@ -31,6 +33,7 @@ async function request<T>(url: string, schema: ZodType<T>, method = 'GET', body?
   if (!response.ok) {
     const problem = s.connectorError.safeParse(data)
     if (problem.success) throw new SourceError(problem.data)
+    if (response.status === 404 && data?.detail === 'Plugin not found') throw new PluginNotFound('Plugin not found')
     throw Error(typeof data?.detail === 'string' ? data.detail : `请求失败（${response.status}）`)
   }
   const parsed = schema.safeParse(data)
@@ -59,14 +62,44 @@ export async function mediaUrl(profile: string, path: string, route: 'stream' | 
   )
 }
 
-export function api(profile: string) {
-  const call = <T>(path: string, schema: ZodType<T>, method = 'GET', body?: unknown, query?: Record<string, string>) =>
-    request(
-      '/api/plugins/hermes-personal/' + path + '?' + new URLSearchParams({ ...query, profile }),
-      schema,
-      method,
-      body
+async function healProfilePlugin(profile: string) {
+  let job = attaching.get(profile)
+  if (!job) {
+    job = request(
+      `/api/plugins/hermes-personal/studio/bots/${encodeURIComponent(profile)}/attach-plugin?profile=default`,
+      s.attachPlugin,
+      'POST',
+      { force: false }
     )
+      .catch(() => null)
+      .finally(() => {
+        attaching.delete(profile)
+      })
+    attaching.set(profile, job)
+  }
+  return job
+}
+
+export function api(profile: string) {
+  const call = async <T>(
+    path: string,
+    schema: ZodType<T>,
+    method = 'GET',
+    body?: unknown,
+    query?: Record<string, string>
+  ): Promise<T> => {
+    const url = '/api/plugins/hermes-personal/' + path + '?' + new URLSearchParams({ ...query, profile })
+    try {
+      return await request(url, schema, method, body)
+    } catch (err) {
+      if (err instanceof PluginNotFound && profile !== 'default') {
+        const result = await healProfilePlugin(profile)
+        if (result?.disabled) throw Error('该助理已禁用 hermes-personal 插件，请先在配置中启用后再试')
+        if (result?.plugin_enabled) return await request(url, schema, method, body)
+      }
+      throw err
+    }
+  }
   return {
     chatHistory: (limit = 80) => call('chat/history', s.chatHistory, 'GET', undefined, { limit: String(limit) }),
     health: () => call('health', s.health),
@@ -74,7 +107,9 @@ export function api(profile: string) {
     presets: () => call('studio/presets', s.presets),
     preview: (prompt: string, preset_id?: string) =>
       call('studio/blueprint', s.blueprint, 'POST', { prompt, preset_id }),
-    forge: (blueprint: s.Blueprint) => call('studio/bots', s.blueprint, 'POST', { blueprint }),
+    forge: (blueprint: s.Blueprint) => call('studio/bots', s.blueprint, 'POST', { blueprint, inherit_model: true }),
+    attachPlugin: (slug: string, force = false) =>
+      call(`studio/bots/${encodeURIComponent(slug)}/attach-plugin`, s.attachPlugin, 'POST', { force }),
     clone: (new_slug: string, new_display_name?: string) =>
       call(`studio/bots/${encodeURIComponent(profile)}/clone`, s.blueprint, 'POST', { new_slug, new_display_name }),
     distillStatus: () => call('memory/distill/status', s.distillation.array()),

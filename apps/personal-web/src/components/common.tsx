@@ -22,6 +22,9 @@ export const localTime = (iso?: string | null) => {
 export function report(error: unknown) {
   changes.dispatchEvent(new CustomEvent('problem', { detail: error instanceof Error ? error.message : String(error) }))
 }
+export function clearProblem() {
+  changes.dispatchEvent(new CustomEvent('problem', { detail: '' }))
+}
 export function useData<T>(load: () => Promise<T>, poll = 0) {
   const [data, set] = useState<T>()
   useEffect(() => {
