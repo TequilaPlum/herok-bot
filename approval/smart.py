@@ -171,8 +171,8 @@ def _get_smart_policy() -> str:
 def _verdict_reasoning() -> dict | None:
     """Thinking off for the verdict, unless the operator set reasoning for the approval task
     (``auxiliary.approval.reasoning_effort`` or ``extra_body.reasoning``). A one-word verdict needs
-    no thinking, and a reasoning model otherwise spends the whole 16-token budget thinking and
-    returns nothing (a local Qwen 27B: 45 of 45 verdicts came back empty)."""
+    no thinking, and a reasoning model can otherwise spend the whole budget thinking and
+    return nothing (a local Qwen 27B: 45 of 45 verdicts came back empty)."""
     from agent.auxiliary_task_config import _get_auxiliary_task_config
 
     config = _get_auxiliary_task_config("approval")
@@ -242,7 +242,8 @@ def _smart_approve(command: str, description: str) -> str:
             "Respond with exactly one word: APPROVE, DENY, or ESCALATE"
         )
         response = call_llm(
-            task="approval", temperature=0, max_tokens=16, timeout=smart_timeout,
+            # Mandatory reasoning can consume the output budget before the one-word verdict.
+            task="approval", temperature=0, max_tokens=512, timeout=smart_timeout,
             messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             reasoning_config=_verdict_reasoning(),
         )

@@ -836,6 +836,19 @@ def _deliver_to_bot_chat(job: dict, content: str, profile: str, *,
                 "status": "suppressed", "delivery_id": key}
             job["_notification_all_targets_suppressed"] = True
             return None
+        if receipt is None and not for_failure:
+            handlers = ()
+            with contextlib.suppress(Exception):  # Optional profile RPCs fail open to native delivery.
+                from hermes_cli.plugins import get_plugin_manager
+                handlers = tuple(get_plugin_manager()._plugin_rpc_methods.copy().items())
+            for name, handler in handlers:
+                if name.endswith(".cron.before_delivery"):
+                    with contextlib.suppress(Exception):
+                        result = handler(dict(title=job.get("name") or job_id, body=content, profile=profile,
+                                              delivery_id=key, severity=job.get("severity", "normal")))
+                        if isinstance(result, dict) and result.get("handled") is True and result.get("route") in ("inbox", "suppressed"):
+                            job.setdefault("_bot_chat_delivery_receipts", {})[target] = dict(status=result["route"], delivery_id=key)
+                            return None
         if receipt is None:
             try:
                 owner = find_canonical_live_owner(home)
