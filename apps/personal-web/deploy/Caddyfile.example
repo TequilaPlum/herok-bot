@@ -1,0 +1,18 @@
+hermes.example.com {
+    @gateway path /api/ws /api/* /auth/*
+    handle @gateway {
+        reverse_proxy 127.0.0.1:9119
+    }
+    redir /desktop /desktop/
+    # Configure the native WebApp's public base path as /desktop/.
+    handle_path /desktop/* {
+        reverse_proxy 127.0.0.1:9119 {
+            header_up X-Forwarded-Prefix /desktop
+        }
+    }
+    handle {
+        root * /srv/hermes/apps/personal-web/dist
+        try_files {path} /index.html
+        file_server
+    }
+}
