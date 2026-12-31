@@ -1,0 +1,38 @@
+max_upstream_files: 5
+allowed_personal_prefixes:
+  - personal_plugin/
+  - apps/personal-web/
+  - patches/
+  - scripts/verify_personal.py
+  - docs/herok/
+ignored_local_untracked:
+  - .unipi/
+  - Task/
+  - deploy/.env.vps
+  - PERSONAL_V2_DECOUPLED_PLAN.md
+patches:
+  - path: cron/scheduler_delivery.py
+    reason: Let active profile plugins claim normal Bot Chat reports through the SDK RPC registry before delivery.
+    exit_condition: Remove when the SDK provides a pre-delivery hook with a durable disposition.
+    upstream_pr_candidate: true
+    status: active
+  - path: justfile
+    reason: Expose the personal gates through the repository's recipe runner.
+    exit_condition: Remove when upstream supports a local recipe include.
+    upstream_pr_candidate: false
+    status: active
+  - path: approval/smart.py
+    reason: Reserve bounded output space for mandatory reasoning before a verdict.
+    exit_condition: Remove when upstream accommodates reasoning without losing the verdict.
+    upstream_pr_candidate: true
+    status: active
+  - path: README.md
+    reason: Present Herok Bot (English landing page, architecture overview, benchmarks, and quickstart) while crediting upstream Hermes Agent.
+    exit_condition: Keep as repository landing page on the Herok Bot distribution branch.
+    upstream_pr_candidate: false
+    status: active
+  - path: README.zh-CN.md
+    reason: Present Herok Bot (Simplified Chinese landing page, architecture overview, benchmarks, and quickstart) while crediting upstream Hermes Agent.
+    exit_condition: Keep as repository landing page on the Herok Bot distribution branch.
+    upstream_pr_candidate: false
+    status: active

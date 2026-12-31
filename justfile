@@ -41,6 +41,12 @@ electron-runtime:
 desktop-rig *args:
     scripts/hermes-python -m scripts.desktop_rig "$@"
 
+# Check the personal patch budget, SDK boundary, gateway and optional frontend
+[group('check')]
+[positional-arguments]
+verify-personal *args:
+    scripts/run-in-hermes-env python scripts/verify_personal.py "$@"
+
 # Run every blocking lint check CI runs (`just check --only health`)
 [group('check')]
 [positional-arguments]
