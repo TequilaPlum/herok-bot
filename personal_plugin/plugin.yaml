@@ -1,0 +1,14 @@
+name: hermes-personal
+version: "0.2.0"
+description: Personal Bot workspace, team memory, handoffs and notification routing.
+provides_hooks:
+  - on_session_end
+  - pre_background_review
+  - pre_llm_call
+provides_tools:
+  - dispatch_task
+  - fetch_media
+  - queue_todo
+  - share_to_team
+provides_middleware:
+  - tool_request

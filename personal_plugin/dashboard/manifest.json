@@ -1,0 +1,6 @@
+{
+  "name": "hermes-personal",
+  "label": "Hermes Personal",
+  "api": "plugin_api.py",
+  "tab": {"hidden": true}
+}
