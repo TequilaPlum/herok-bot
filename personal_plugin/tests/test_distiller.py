@@ -236,7 +236,9 @@ def test_sdk_prompt_idle_and_turn_declarations(setup):
     home, sessions, _, llm = setup
     (section,) = [item for item in plugin.surfaces if isinstance(item, SystemPromptSection)]
     (task,) = [item for item in plugin.extensions if isinstance(item, IdleTask)]
-    assert section.id == "team-coordination" and section.max_chars == 700
+    from personal_plugin.memory.team import LIMIT
+
+    assert section.id == "team-coordination" and section.max_chars == LIMIT
     assert (task.name, task.interval_hours, task.min_idle_hours, task.first_run) == (
         "memory-distill",
         1,
@@ -247,11 +249,11 @@ def test_sdk_prompt_idle_and_turn_declarations(setup):
     with FakeServices(profile_home=home, sessions=sessions, llm=FakeLlm(structured=llm.structured)) as fake:
         services = fake.to_services()
         prompt = section.content(PromptSession(), services)
-        assert all(word in prompt for word in ("coach", "导师", "面试辅导", "share_to_team"))
+        assert all(word in prompt for word in ("coach", "导师", "面试辅导", "share_to_team", "create_bot"))
         assert "default" not in prompt and not shared_root(home).exists()
         for n in range(80):
             (home / f"profiles/other{n}").mkdir()
-        assert len(section.content(PromptSession(), services)) <= 700
+        assert len(section.content(PromptSession(), services)) <= LIMIT
         assert "更新" in task.callback(services, None)
         assert "无新增" in task.callback(services, None)
         llm.structured.assert_called_once()

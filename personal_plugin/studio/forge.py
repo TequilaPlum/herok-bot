@@ -12,7 +12,78 @@ from ruamel.yaml import YAML
 from ..proactive.inbox import Center
 from ..redact import contains_hard_secret, redact_text
 from ..storage import encode, private_root, profiles_root, shared_root
-from .blueprints import BotBlueprint, generate_blueprint
+from .blueprints import BotBlueprint, default_greeting, generate_blueprint
+
+
+def _plugin_status(path: Path) -> tuple[bool, bool]:
+    cfg_path = path / "config.yaml"
+    if not cfg_path.is_file() or cfg_path.is_symlink():
+        return False, False
+    try:
+        data = YAML(typ="safe").load(cfg_path) or {}
+    except Exception:  # health: allow BLE001 -- corrupted yaml must not crash roster listing
+        return False, False
+    plugins = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(plugins, dict):
+        return False, False
+    enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
+    disabled = plugins.get("disabled") if isinstance(plugins.get("disabled"), list) else []
+    if "hermes-personal" in disabled:
+        return False, True
+    return ("hermes-personal" in enabled), False
+
+
+def ensure_plugin_enabled(home: Path, slug: str, *, force: bool = False) -> dict:
+    """Safely attach hermes-personal to an existing profile created outside Studio."""
+    path = bot_home(home, slug)
+    if slug == "default":
+        return {"slug": slug, "plugin_enabled": True, "changed": False, "disabled": False}
+    cfg_path = path / "config.yaml"
+    if cfg_path.is_symlink():
+        raise ValueError("Invalid config.yaml path")
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    data = yaml.load(cfg_path) if cfg_path.is_file() else {}
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("Invalid config.yaml structure")
+    plugins = data.get("plugins")
+    if plugins is None:
+        plugins = {}
+        data["plugins"] = plugins
+    if not isinstance(plugins, dict):
+        raise ValueError("Invalid plugins config")
+    disabled = list(plugins.get("disabled") or []) if isinstance(plugins.get("disabled"), list) else []
+    if "hermes-personal" in disabled and not force:
+        return {"slug": slug, "plugin_enabled": False, "changed": False, "disabled": True}
+    changed = False
+    if "hermes-personal" in disabled and force:
+        plugins["disabled"] = [item for item in disabled if item != "hermes-personal"]
+        changed = True
+    enabled = list(plugins.get("enabled") or []) if isinstance(plugins.get("enabled"), list) else []
+    if "hermes-personal" not in enabled:
+        enabled.append("hermes-personal")
+        plugins["enabled"] = enabled
+        changed = True
+    plugins_dir = path / "plugins"
+    if plugins_dir.is_symlink():
+        raise ValueError("Invalid plugins directory")
+    plugins_dir.mkdir(exist_ok=True)
+    link = plugins_dir / "hermes-personal"
+    if not link.exists() and not link.is_symlink():
+        link.symlink_to(Path(__file__).resolve().parents[1], target_is_directory=True)
+        changed = True
+    if changed or not cfg_path.is_file():
+        tmp = cfg_path.with_suffix(".yaml.tmp")
+        with tmp.open("w", encoding="utf-8") as handle:
+            yaml.dump(data, handle)
+        if cfg_path.is_file():
+            tmp.chmod(cfg_path.stat().st_mode & 0o777)
+        else:
+            tmp.chmod(0o600)
+        tmp.replace(cfg_path)
+    return {"slug": slug, "plugin_enabled": True, "changed": changed, "disabled": False}
 
 
 def _profiles(home):
@@ -115,6 +186,7 @@ def list_bots(home):
                 has_soul=(path / "SOUL.md").is_file(),
                 skills_count=len(bp.recommended_skills) if bp else 0,
                 trigger_count=len(bp.proactive_triggers) if bp else 0,
+                plugin_enabled=True if name == "default" else _plugin_status(path)[0],
             )
         )
     return bots
@@ -137,7 +209,7 @@ def _safe_model(home):
     }
 
 
-def forge_bot(home, blueprint: BotBlueprint, inherit_model=False):
+def forge_bot(home, blueprint: BotBlueprint, inherit_model=False, *, ensure_greeting: bool = True):
     slug = blueprint.slug
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,31}", slug) or slug in {
         "default",
@@ -148,12 +220,24 @@ def forge_bot(home, blueprint: BotBlueprint, inherit_model=False):
         "test",
     }:
         raise ValueError("Invalid or reserved bot slug")
+    if ensure_greeting and not blueprint.opening_greeting.strip():
+        blueprint = replace(
+            blueprint,
+            opening_greeting=default_greeting(blueprint.display_name, blueprint.role_summary),
+        )
+    elif blueprint.opening_greeting:
+        blueprint = replace(blueprint, opening_greeting=redact_text(blueprint.opening_greeting.strip())[:1200])
     payload = asdict(blueprint)
     if contains_hard_secret(encode(payload)):
         raise ValueError("Remove credentials before creating a bot")
     config = {"plugins": {"enabled": ["hermes-personal"]}}
     if inherit_model and (model := _safe_model(home)):
         config["model"] = model
+    profile_meta = {
+        "name": slug,
+        "display_name": blueprint.display_name,
+        "description": blueprint.role_summary,
+    }
     path = _profiles(home) / slug
     try:
         path.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -163,6 +247,9 @@ def forge_bot(home, blueprint: BotBlueprint, inherit_model=False):
         private_root(path).mkdir(mode=0o700)
         (private_root(path) / "blueprint.json").write_text(encode(payload), encoding="utf-8")
         (path / "SOUL.md").write_text(blueprint.soul_markdown, encoding="utf-8")
+        yaml = YAML()
+        with (path / "profile.yaml").open("w", encoding="utf-8") as handle:
+            yaml.dump(profile_meta, handle)
         (path / "plugins").mkdir()
         (path / "plugins" / "hermes-personal").symlink_to(
             Path(__file__).resolve().parents[1], target_is_directory=True
@@ -190,5 +277,7 @@ def clone_bot(home, source_slug, new_slug, new_display_name=None):
             display_name=new_display_name or bp.display_name,
             soul_markdown=text,
             proactive_triggers=[replace(item, enabled=False) for item in bp.proactive_triggers],
+            opening_greeting="",
         ),
+        ensure_greeting=False,
     )

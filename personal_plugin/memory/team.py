@@ -7,12 +7,14 @@ from ..redact import contains_hard_secret, redact_text
 from ..storage import profile_name
 from ..studio.forge import list_bots
 
-LIMIT = 700
+LIMIT = 860
 _GUIDANCE = (
     "团队协作：当日程或 DDL 变动、面试、考试、账单、健康或可用时间变化、重大项目告警"
     "确实影响其他助理时，主动调用 share_to_team(topic, summary, target_bots_or_tags=[相关助理标识])。"
     "只同步必要的行动和时间，避免重复、广播或分享凭证、私聊原文、病情细节及用户要求保密的信息。"
     "仅本岗位需要的偏好留在私有记忆。无合适接收方时不要发送。"
+    "当用户要求新建专职助理时，务必调用 create_bot(slug, display_name, role_summary, soul_markdown, opening_greeting)，"
+    "不要手写档案目录，以确保自动启用插件、接入团队记忆并向用户发送首句开场白。"
 )
 
 

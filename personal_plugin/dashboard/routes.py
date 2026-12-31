@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..connectors.models import ConnectorError
 from ..handoff.store import Handoffs
 from ..studio.blueprints import PRESETS, BotBlueprint, generate_blueprint
-from ..studio.forge import clone_bot, forge_bot, list_bots
+from ..studio.forge import clone_bot, ensure_plugin_enabled, forge_bot, list_bots
 from . import chat, connectors, memory, proactive
 
 
@@ -40,7 +40,11 @@ class Preview(BaseModel):
 
 class CreateBot(BaseModel):
     blueprint: BotBlueprint
-    inherit_model: bool = False
+    inherit_model: bool = True
+
+
+class AttachPlugin(BaseModel):
+    force: bool = False
 
 
 class Clone(BaseModel):
@@ -89,6 +93,10 @@ def mount(router, dashboard):
     @api.post("/studio/bots/{slug}/clone")
     def clone(home: Home, slug: str, body: Clone):
         return clone_bot(home, slug, **body.model_dump())
+
+    @api.post("/studio/bots/{slug}/attach-plugin")
+    def attach_plugin(home: Home, slug: str, body: AttachPlugin | None = None):
+        return ensure_plugin_enabled(home, slug, force=body.force if body else False)
 
     @api.get("/handoffs")
     def handoffs(home: Home):

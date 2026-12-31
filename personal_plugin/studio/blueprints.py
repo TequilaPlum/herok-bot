@@ -26,6 +26,13 @@ class BotBlueprint:
     shared_memory_tags: list[str]
     share_targets: list[str]
     proactive_triggers: list[Trigger]
+    opening_greeting: str = ""
+
+
+def default_greeting(display_name: str, role_summary: str) -> str:
+    role = " ".join(clean(role_summary).split()).strip().rstrip("。.")
+    intro = f"你好，我是{clean(display_name).strip()}。" + (f"主要负责{role}。" if role else "")
+    return f"{intro}\n\n告诉我你现在最想推进的目标或安排，我们直接开始。"
 
 
 @dataclass(frozen=True)

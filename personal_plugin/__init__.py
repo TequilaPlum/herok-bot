@@ -1,7 +1,7 @@
 """Hermes Personal SDK entry point. Never capture a process-wide profile."""
 
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import cast
 
 from hermes_sdk import HookContext, Plugin, ToolCall, middleware, review
@@ -19,6 +19,8 @@ from .memory.team import LIMIT, team_prompt
 from .proactive.router import evaluate_signal
 from .redact import redact_text
 from .storage import labels, profile_name, shared_root, stamp
+from .studio.blueprints import generate_blueprint
+from .studio.forge import forge_bot
 
 plugin = Plugin()
 logger = logging.getLogger(__name__)
@@ -112,6 +114,46 @@ def queue_todo(
 ) -> HandoffRecord:
     """Leave a task for a teammate's next conversation. Use newline-separated MEDIA: pointers."""
     return Handoffs(call.services.profile_home).create("queue_todo", target_bot, goal, known_facts, artifacts)
+
+
+@plugin.tool()
+def create_bot(
+    call: ToolCall,
+    slug: str,
+    display_name: str,
+    role_summary: str,
+    soul_markdown: str = "",
+    preset_id: str = "custom",
+    shared_memory_tags: list[str] | str = "",
+    opening_greeting: str = "",
+    inherit_model: bool = True,
+) -> dict:
+    """Create a specialized assistant profile with hermes-personal enabled, team memory wired, and an opening greeting."""
+    base = generate_blueprint(role_summary, preset_id)
+    tags = labels(shared_memory_tags) if shared_memory_tags else list(base.shared_memory_tags)
+    soul = soul_markdown.strip() or f"# {display_name.strip()}\n{role_summary.strip()}\n\n" + base.soul_markdown.split("\n\n", 1)[-1]
+    blueprint = replace(
+        base,
+        slug=slug.strip().lower(),
+        display_name=display_name.strip(),
+        role_summary=role_summary.strip(),
+        soul_markdown=soul,
+        shared_memory_tags=tags,
+        opening_greeting=opening_greeting.strip(),
+    )
+    created = forge_bot(
+        call.services.profile_home,
+        blueprint,
+        inherit_model=inherit_model,
+        ensure_greeting=True,
+    )
+    return {
+        "slug": created["slug"],
+        "display_name": created["display_name"],
+        "role_summary": created["role_summary"],
+        "opening_greeting": created["opening_greeting"],
+        "plugin_enabled": True,
+    }
 
 
 @plugin.on(turn.before_start)

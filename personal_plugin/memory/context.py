@@ -2,7 +2,7 @@
 
 from ..handoff.store import Handoffs
 from ..storage import profile_name, shared_root
-from ..studio.forge import bot_tags
+from ..studio.forge import bot_tags, read_blueprint
 from .event_bus import EventBus
 from .private_memory import PrivateMemory
 from .shared_core import SharedCore
@@ -16,6 +16,9 @@ def build_context(home, conversation_id, message, *, session_id=None):
     private = PrivateMemory(home)
     text = str(message).casefold()
     lines = []
+    bp = read_blueprint(home)
+    if bp and bp.opening_greeting.strip() and not private.memories():
+        lines.append(f"开场白（已向用户展示）：{' '.join(bp.opening_greeting.split())[:180]}")
     facts = shared.facts(bot)
     facts.sort(key=lambda f: not any(t in tags or t.casefold() in text for t in f["tags"]))
     for fact in facts[:2]:

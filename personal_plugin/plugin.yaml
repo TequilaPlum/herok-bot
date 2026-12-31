@@ -6,6 +6,7 @@ provides_hooks:
   - pre_background_review
   - pre_llm_call
 provides_tools:
+  - create_bot
   - dispatch_task
   - fetch_media
   - queue_todo

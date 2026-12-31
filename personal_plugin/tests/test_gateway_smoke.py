@@ -72,7 +72,7 @@ def test_gateway_smoke(tmp_path):
         login = client.post("/auth/password-login", json={"provider": "basic", "username": "owner", "password": password})
         assert login.status_code == 200, login.text
         assert client.get(HEALTH).json() == body
-        exercise_personal_api(client)
+        exercise_personal_api(client, home)
         assert client.post(prefix + "run?profile=coach", json={"force": "no"}).status_code == 422
         skipped = client.post(prefix + "run?profile=coach").raise_for_status().json()
         assert skipped["bot_slug"] == "coach" and skipped["last_status"] == "skipped", skipped
@@ -84,7 +84,7 @@ def test_gateway_smoke(tmp_path):
         run = client.post(prefix + "run?profile=default", json={"force": False}).raise_for_status().json()
         assert run["last_status"] == "ok" and run["last_counts"]["shared_facts"] == 1, (run["last_error"], log.exists())
         statuses = client.get(prefix + "status?profile=coach").raise_for_status().json()
-        assert {r["bot_slug"] for r in statuses} == {"default", "coach", "study-tutor"}
+        assert {r["bot_slug"] for r in statuses} == {"default", "coach", "study-tutor", "ext-bot"}
         assert skipped in statuses and run in statuses
         assert client.get(HEALTH).json()["health"]["distiller"]["status"] == "ok"
         before = log.read_text()
@@ -109,7 +109,7 @@ def test_gateway_smoke(tmp_path):
         assert json.loads(log.read_text().splitlines()[-1])["path"] == "/v1/chat/completions"
 
 
-def exercise_personal_api(client):
+def exercise_personal_api(client, home):
     from personal_plugin.tests.test_proactive import subscription
 
     def call(method, path, data=None, status=200):
@@ -131,12 +131,23 @@ def exercise_personal_api(client):
     assert len(call("GET", "/studio/presets")) >= 6
     bp = call("POST", "/studio/blueprint", {"preset_id": "study-tutor"})
     assert call("POST", "/studio/bots", {"blueprint": bp})["slug"] == "study-tutor"
-    assert call("GET", "/chat/history?profile=study-tutor")["messages"] == []
+    welcome = call("GET", "/chat/history?profile=study-tutor")["messages"]
+    assert len(welcome) == 1 and welcome[0]["role"] == "assistant" and "学习导师" in welcome[0]["text"]
     denied = call("POST", "/connectors/fetch?profile=study-tutor", {"url": "https://x.com/user/status/1"}, 403)
     assert denied["code"] == "policy_denied" and denied["platform"] == "x"
     call("POST", "/studio/bots", {"blueprint": bp}, 422)
     call("POST", "/studio/bots/study-tutor/clone", {"new_slug": "coach"})
+    assert call("GET", "/chat/history?profile=coach")["messages"] == []
     assert {b["slug"] for b in call("GET", "/studio/bots")} == {"default", "coach", "study-tutor"}
+
+    # Externally created profile lacking hermes-personal returns 404 until attach-plugin heals it
+    ext = home / "profiles" / "ext-bot"
+    ext.mkdir(parents=True)
+    (ext / "config.yaml").write_text("plugins:\n  enabled: []\n")
+    call("GET", "/chat/history?profile=ext-bot", status=404)
+    attached = call("POST", "/studio/bots/ext-bot/attach-plugin", {"force": False})
+    assert attached["plugin_enabled"] is True and attached["changed"] is True
+    assert call("GET", "/chat/history?profile=ext-bot")["messages"] == []
 
     fact = call("POST", "/memory/shared-core/facts", {"category": "goal", "title": "math", "content": "exam"})
     event = call("POST", "/memory/shared-core/events", {"title": "final", "event_time": "2032-03-02T10:00:00Z"})
