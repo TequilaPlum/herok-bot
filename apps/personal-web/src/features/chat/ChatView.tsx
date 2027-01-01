@@ -55,6 +55,13 @@ const Bubble = memo(
             {message.images?.map((image) => (
               <InlineImage key={image.url} {...image} />
             ))}
+            {message.streaming && !message.text.trim() && !message.images?.length && (
+              <span className="typing-dots" role="status" aria-label="正在输入">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             {message.text.trim() && <Markdown text={message.text} profile={profile} />}
             {message.text.trim() && (
               <button

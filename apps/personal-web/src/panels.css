@@ -88,6 +88,92 @@ fieldset,
   flex: 1 1 125px;
   gap: 4px;
 }
+.page article.inbox-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.page article.inbox-card > .inbox-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+.inbox-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.inbox-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-title {
+  font-size: 15px;
+  color: var(--ink);
+}
+.inbox-body {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+  min-width: 0;
+}
+.inbox-body p {
+  color: var(--ink);
+  margin: 0.45em 0;
+  white-space: pre-wrap;
+}
+.inbox-body p:first-child {
+  margin-top: 0;
+}
+.inbox-body p:last-child {
+  margin-bottom: 0;
+}
+.inbox-body h1,
+.inbox-body h2,
+.inbox-body h3,
+.inbox-body h4 {
+  color: var(--ink);
+  margin: 0.85em 0 0.35em;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.inbox-body h1 {
+  font-size: 16px;
+}
+.inbox-body h2 {
+  font-size: 15px;
+}
+.inbox-body ul,
+.inbox-body ol {
+  margin: 0.45em 0;
+  padding-left: 1.35em;
+}
+.inbox-body li {
+  margin: 0.25em 0;
+}
+.inbox-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+}
+.inbox-body blockquote {
+  margin: 0.5em 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--secondary);
+}
+.inbox-body a {
+  color: var(--accent, #3b82f6);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .page .receipt {
   max-width: 100%;
 }

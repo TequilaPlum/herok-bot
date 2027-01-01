@@ -1,6 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Bell, Plus, Search, UserRound, X } from 'lucide-react'
-import { bootstrapChats, previewFor, subscribePreviews } from '../state/chatSnapshots'
+import {
+  bootstrapChats,
+  lastActivityFor,
+  previewFor,
+  previewVersion,
+  subscribePreviews
+} from '../state/chatSnapshots'
 import type { Bot } from '../hermes-client/schemas'
 import { name } from './common'
 import { BotAvatar } from './BotAvatar'
@@ -38,8 +44,27 @@ function BotRow({
 }
 export function Roster({ bots, current, unread, count, jump, open }: RosterProps) {
   const [search, set] = useState<string>()
-  useEffect(() => bootstrapChats(bots.map((b) => b.slug)), [bots])
-  const rows = bots.filter((b) => (name(b) + ' ' + b.slug).toLowerCase().includes(search?.trim().toLowerCase() || ''))
+  useSyncExternalStore(subscribePreviews, previewVersion)
+  useEffect(() => {
+    const slugs = bots.map((b) => b.slug)
+    let cancel = bootstrapChats(slugs)
+    const sync = () => {
+      if (document.hidden) return
+      cancel()
+      cancel = bootstrapChats(slugs, true)
+    }
+    const timer = window.setInterval(sync, 30000)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      cancel()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [bots])
+  const query = search?.trim().toLowerCase() || ''
+  const rows = bots
+    .filter((b) => (name(b) + ' ' + b.slug).toLowerCase().includes(query))
+    .sort((a, b) => lastActivityFor(b.slug) - lastActivityFor(a.slug))
   return (
     <aside className="roster" aria-label="助理列表">
       <header>

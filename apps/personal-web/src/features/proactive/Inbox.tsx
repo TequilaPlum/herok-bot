@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { act, Form, localTime, useData, type ViewProps } from '../../components/common'
+import { act, Form, localTime, name, useData, type ViewProps } from '../../components/common'
+import { BotAvatar } from '../../components/BotAvatar'
+import { Markdown } from '../chat/Markdown'
 import { type Client } from '../../hermes-client/rest'
 
 const labels = {
@@ -124,11 +126,15 @@ export function Push({ client }: { client: Client }) {
     </section>
   )
 }
-export function Inbox({ client }: ViewProps) {
+export function Inbox({ client, bots }: ViewProps) {
   const inbox = useData(client.inbox, 15000)
   const [unread, filter] = useState(false)
   const items = inbox?.filter((i) => !unread || !i.read_at)
   const [route, set] = useState('')
+  const botName = (slug: string) => {
+    const found = bots.find((b) => b.slug === slug)
+    return found ? name(found) : slug
+  }
   return (
     <div className="page">
       <Health client={client} />
@@ -142,16 +148,27 @@ export function Inbox({ client }: ViewProps) {
       </div>
       {items?.length === 0 && <p>暂无通知</p>}
       {items?.map((i) => (
-        <article key={i.id} data-route={i.route}>
-          <div>
-            <small>
-              {i.route === 'urgent' ? '紧急' : '收件箱'}　{i.bot}　{new Date(i.created_at).toLocaleString()}
+        <article key={i.id} className="inbox-card" data-route={i.route}>
+          <div className="inbox-head">
+            <small className="inbox-meta">
+              <BotAvatar slug={i.bot} size={18} />
+              <span>{i.route === 'urgent' ? '紧急' : '收件箱'}</span>
+              <span>{botName(i.bot)}</span>
+              <span>{new Date(i.created_at).toLocaleString()}</span>
             </small>
-            <strong>{i.title}</strong>
-            <p>{i.body}</p>
+            <div className="inbox-actions">
+              {!i.read_at ? (
+                <button onClick={() => act(client.mark(i.id, 'read'))}>标为已读</button>
+              ) : (
+                <small>已读</small>
+              )}
+              <button onClick={() => act(client.mark(i.id, 'dismiss'))}>忽略</button>
+            </div>
           </div>
-          {!i.read_at ? <button onClick={() => act(client.mark(i.id, 'read'))}>标为已读</button> : <small>已读</small>}
-          <button onClick={() => act(client.mark(i.id, 'dismiss'))}>忽略</button>
+          <strong className="inbox-title">{i.title}</strong>
+          <div className="inbox-body">
+            <Markdown text={i.body} profile={i.bot} />
+          </div>
         </article>
       ))}
       <details>

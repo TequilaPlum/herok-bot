@@ -53,6 +53,7 @@ function emptySnapshot(): Snapshot {
 interface CachedBot {
   conversation: string
   preview: string
+  lastTimestamp?: number
   messages: Pick<Message, 'id' | 'role' | 'text' | 'timestamp' | 'reply' | 'rowId' | 'messageId'>[]
 }
 
@@ -77,8 +78,14 @@ function scheduleSave() {
             ...(messageId !== undefined ? { messageId } : {})
           }))
         const preview = previews.get(slug) || ''
+        const lastTimestamp = lastActivity.get(slug)
         if (!saved.length && !preview) continue
-        payload[slug] = { conversation: snap.conversation, preview, messages: saved }
+        payload[slug] = {
+          conversation: snap.conversation,
+          preview,
+          ...(lastTimestamp ? { lastTimestamp } : {}),
+          messages: saved
+        }
         if (++count >= cacheBots) break
       }
       localStorage.setItem(cacheKey, JSON.stringify(payload))
@@ -168,7 +175,11 @@ export class Chat {
     snapshots.set(this.profile, this.view)
     if (patch.messages && (!this.view.busy || patch.draft !== undefined)) {
       const last = patch.messages.findLast((m) => m.text.trim() || m.images?.length)
-      setPreview(this.profile, last?.images?.length && !last.text.trim() ? '[图片]' : plainPreview(last?.text || ''))
+      setPreview(
+        this.profile,
+        last?.images?.length && !last.text.trim() ? '[图片]' : plainPreview(last?.text || ''),
+        last?.timestamp
+      )
       scheduleSave()
     }
     for (const listener of this.listeners) listener()
@@ -403,7 +414,9 @@ export function clearChats() {
   for (const snapshot of snapshots.values()) releaseImages(snapshot.messages)
   snapshots.clear()
   previews.clear()
+  lastActivity.clear()
   bootstrapped.clear()
+  previewEpoch++
   try {
     localStorage.removeItem(cacheKey)
   } catch {
@@ -412,8 +425,10 @@ export function clearChats() {
 }
 
 const previews = new Map<string, string>()
+const lastActivity = new Map<string, number>()
 const previewListeners = new Set<() => void>()
 const bootstrapped = new Set<string>()
+let previewEpoch = 0
 try {
   const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(cacheKey) : null
   if (raw) {
@@ -441,6 +456,11 @@ try {
           })
         }
         if (typeof item.preview === 'string' && item.preview) previews.set(slug, item.preview)
+        const ts =
+          typeof item.lastTimestamp === 'number' && Number.isFinite(item.lastTimestamp)
+            ? item.lastTimestamp
+            : (messages.at(-1)?.timestamp ?? 0)
+        if (ts > 0) lastActivity.set(slug, ts)
       }
     }
   }
@@ -455,6 +475,8 @@ export function subscribePreviews(listener: () => void) {
   }
 }
 export const previewFor = (slug: string) => previews.get(slug)
+export const lastActivityFor = (slug: string) => lastActivity.get(slug) ?? 0
+export const previewVersion = () => previewEpoch
 
 export function plainPreview(text: string) {
   return Array.from(
@@ -469,14 +491,19 @@ export function plainPreview(text: string) {
     .slice(0, 160)
     .join('')
 }
-function setPreview(slug: string, text: string) {
-  if (previews.get(slug) === text) return
+function setPreview(slug: string, text: string, timestampMs?: number) {
+  const prevText = previews.get(slug)
+  const prevTs = lastActivity.get(slug) ?? 0
+  const nextTs = timestampMs && Number.isFinite(timestampMs) ? Math.max(prevTs, timestampMs) : prevTs
+  if (prevText === text && nextTs === prevTs) return
   previews.set(slug, text)
+  if (nextTs > 0) lastActivity.set(slug, nextTs)
+  previewEpoch++
   for (const listener of previewListeners) listener()
 }
 
-export function bootstrapChats(slugs: string[]) {
-  const missing = slugs.filter((slug) => !bootstrapped.has(slug))
+export function bootstrapChats(slugs: string[], force = false) {
+  const missing = force ? slugs : slugs.filter((slug) => !bootstrapped.has(slug))
   if (!missing.length) return () => {}
   let cancelled = false
   void api('default')
@@ -487,7 +514,8 @@ export function bootstrapChats(slugs: string[]) {
         for (const [slug, data] of Object.entries(result.bots)) {
           bootstrapped.add(slug)
           const last = data.messages.at(-1)
-          setPreview(slug, last && displayText(last) ? data.preview : '')
+          const tsMs = last?.timestamp ? last.timestamp * 1000 : 0
+          setPreview(slug, last && displayText(last) ? data.preview : '', tsMs)
           const active = live.get(slug)
           if (active) {
             active.hydrate(data.messages, data.session_id)
@@ -524,7 +552,7 @@ export function prefetchPreviews(slugs: string[]) {
         .catch(() => undefined)
       if (!cancelled && result && !previews.has(slug)) {
         const last = result.messages.at(-1)
-        setPreview(slug, last && displayText(last) ? result.preview : '')
+        setPreview(slug, last && displayText(last) ? result.preview : '', last?.timestamp ? last.timestamp * 1000 : 0)
       }
     }
   }

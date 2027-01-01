@@ -16,6 +16,7 @@ test('1 · 蓝图创建和干净克隆', async ({ page }) => {
   await expect(page.locator('.assistant').first()).toContainText('数学导师')
   await send(page, '源助理的私有对话')
   await expect(page.locator('.assistant').last()).toContainText('done')
+  await expect(page.locator('.roster .bot-row').first()).toHaveAttribute('data-bot', 'study-tutor')
   await tab(page, '记忆')
   await page.getByPlaceholder('记忆主题').fill('math')
   await page.getByPlaceholder('记忆内容').fill('只复习微积分')
@@ -150,7 +151,7 @@ test('4 · 日程触发三路分流、健康灯和测试推送', async ({ page }
   await page.getByText('测试消息分流').click()
   for (const [body, result] of [
     ['无变化', '已静默'],
-    ['申请已受理', '进入收件箱'],
+    ['**申请已受理**', '进入收件箱'],
     ['毕业答辩改期', '紧急，关联近期日程']
   ]) {
     await page.getByPlaceholder('信号标题').fill('通知')
@@ -160,7 +161,8 @@ test('4 · 日程触发三路分流、健康灯和测试推送', async ({ page }
   }
   await expect(page.locator('[data-route]')).toHaveCount(2)
   await expect(page.locator('[data-route="urgent"]')).toContainText('毕业答辩改期')
-  await expect(page.locator('[data-route="inbox"]')).toContainText('申请已受理')
+  await expect(page.locator('[data-route="inbox"] .inbox-body strong')).toHaveText('申请已受理')
+  await expect(page.locator('[data-route="inbox"] .inbox-body')).not.toContainText('**')
   await page.locator('[data-route="urgent"] button').first().click()
   await expect(page.locator('[data-route="urgent"]')).toContainText('已读')
   await page.locator('[data-route="inbox"] button').last().click()
