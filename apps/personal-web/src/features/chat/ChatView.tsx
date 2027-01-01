@@ -1,14 +1,15 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowUp } from 'lucide-react'
-import { name, useData, type ViewProps } from '../../components/common'
+import { ArrowUp, Pin } from 'lucide-react'
+import { act, name, useData, type ViewProps } from '../../components/common'
 import { BotAvatar } from '../../components/BotAvatar'
 import { InlineImage, media } from './Files'
 import { Markdown } from './Markdown'
+import { PinnedBar } from './PinnedBar'
 import { chatFor, type Message } from '../../state/chatSnapshots'
 import { Banner, Drawer, Receipts } from './Collaboration'
 import { Modal } from '../../components/controls'
 import { canSend } from '../../state/composer'
-import type { Reply } from '../../hermes-client/schemas'
+import type { PinItem, Reply } from '../../hermes-client/schemas'
 import { AddMenu, Attachments } from './Attachments'
 import { Annotations, QuoteBar, replyFor, Selection } from './Selection'
 import type { TeamEvent } from '../../state/team'
@@ -31,11 +32,16 @@ interface BubbleProps {
   message: Message
   profile: string
   previous?: number
+  pinned: boolean
   reply: (quote: Reply) => void
+  onPin: (message: Message, pinned: boolean) => void
 }
 const Bubble = memo(
-  function Bubble({ message, profile, previous, reply }: BubbleProps) {
+  function Bubble({ message, profile, previous, pinned, reply, onPin }: BubbleProps) {
     const label = message.timestamp ? divider(message.timestamp, previous) : ''
+    const mid = message.messageId || message.id
+    const [active, setActive] = useState(false)
+    const showPin = (active || pinned) && !message.streaming && !!message.text.trim()
     return (
       <>
         {label && <time className="divider">{label}</time>}
@@ -43,11 +49,19 @@ const Bubble = memo(
           <div
             className={'message ' + message.role}
             tabIndex={-1}
+            onMouseEnter={() => setActive(true)}
+            onMouseLeave={() => setActive(false)}
+            onFocus={() => setActive(true)}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(false)
+            }}
             onClick={(e) => {
               if (!(e.target as Element).closest('button, a') && window.getSelection()?.isCollapsed)
                 e.currentTarget.focus({ preventScroll: true })
             }}
             data-message={message.id}
+            data-message-id={mid}
+            data-pinned={pinned}
             data-revision={message.revision}
             data-streaming={!!message.streaming}
           >
@@ -63,7 +77,7 @@ const Bubble = memo(
               </span>
             )}
             {message.text.trim() && <Markdown text={message.text} profile={profile} />}
-            {message.text.trim() && (
+            {message.text.trim() && !message.streaming && (
               <button
                 className="quick-quote"
                 aria-label="引用整条消息"
@@ -71,12 +85,27 @@ const Bubble = memo(
                 onClick={() => reply(replyFor(message))}
               />
             )}
+            {showPin && (
+              <button
+                className="quick-pin"
+                aria-label={pinned ? '取消置顶消息' : '置顶消息'}
+                aria-pressed={pinned}
+                title={pinned ? '取消置顶' : '置顶'}
+                onClick={() => onPin(message, pinned)}
+              >
+                <Pin size={14} />
+              </button>
+            )}
           </div>
         </div>
       </>
     )
   },
-  (a, b) => a.profile === b.profile && a.message.id === b.message.id && a.message.revision === b.message.revision
+  (a, b) =>
+    a.profile === b.profile &&
+    a.pinned === b.pinned &&
+    a.message.id === b.message.id &&
+    a.message.revision === b.message.revision
 )
 
 interface ChatProps extends ViewProps {
@@ -113,6 +142,34 @@ export function ChatView(props: ChatProps) {
     useCallback(() => client.suggestions(view.conversation, recent), [client, view.conversation, recent]),
     15000
   )
+  const pins = useData(client.pins, 30000)
+  const pinnedIds = useMemo(() => new Set((pins?.items || []).map((p) => p.message_id)), [pins])
+  const togglePin = useCallback(
+    (message: Message, pinned: boolean) => {
+      const mid = message.messageId || message.id
+      if (pinned) {
+        const match = pins?.items.find((p) => p.message_id === mid || p.message_id === message.id)
+        act(client.unpin(match ? match.id : mid))
+      } else {
+        act(client.pin({ content: message.text, message_id: mid, author: message.role }))
+      }
+    },
+    [client, pins]
+  )
+  const jumpToPin = useCallback((item: PinItem) => {
+    const container = area.current
+    if (!container) return false
+    const esc = CSS.escape(item.message_id)
+    const node =
+      container.querySelector(`[data-message-id="${esc}"]`) || container.querySelector(`[data-message="${esc}"]`)
+    if (!(node instanceof HTMLElement)) return false
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    node.classList.remove('pin-highlight')
+    void node.offsetWidth
+    node.classList.add('pin-highlight')
+    window.setTimeout(() => node.classList.remove('pin-highlight'), 1800)
+    return true
+  }, [])
   useLayoutEffect(() => {
     const node = area.current!
     const restore = () => {
@@ -181,6 +238,13 @@ export function ChatView(props: ChatProps) {
         )}
         <Banner client={client} item={props.event} />
       </div>
+      <PinnedBar
+        profile={bot.slug}
+        items={pins?.items || []}
+        maxPins={pins?.max_pins || 5}
+        onJump={jumpToPin}
+        onUnpin={(item) => act(client.unpin(item.id))}
+      />
       <div className="scroll" data-testid="messages" ref={area}>
         <div className="thread">
           {!view.messages.length && (
@@ -194,6 +258,8 @@ export function ChatView(props: ChatProps) {
           {view.messages.map((m, i) => (
             <Bubble
               reply={reply}
+              onPin={togglePin}
+              pinned={pinnedIds.has(m.messageId || m.id) || pinnedIds.has(m.id)}
               message={m}
               previous={view.messages[i - 1]?.timestamp}
               key={m.id}

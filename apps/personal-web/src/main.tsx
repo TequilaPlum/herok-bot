@@ -14,10 +14,13 @@ import { Settings } from './features/proactive/Settings'
 import { ConnectApps } from './features/proactive/ConnectApps'
 import { Inspector } from './features/inspector/Inspector'
 import { ChatView } from './features/chat/ChatView'
+import { FilePreview } from './features/preview/FilePreview'
+import { closePreview } from './state/preview'
 import { useTeam } from './state/team'
 import './style.css'
 import './panels.css'
 import './composer.css'
+import './preview.css'
 
 const root = api('default')
 type Panel = 'apps' | 'studio' | 'inbox' | 'settings' | 'manage'
@@ -110,6 +113,7 @@ function Workspace({ prefs }: { prefs: Preferences }) {
             clone={() => show('manage')}
           />
         )}
+        <FilePreview />
         {panel === 'studio' && (
           <Modal title="新建助理" variant="studio" close={close}>
             <Studio {...props} />
@@ -133,6 +137,7 @@ function App() {
   const [status, set] = useState<'loading' | 'login' | 'ready'>('loading')
   useEffect(() => {
     function expired() {
+      closePreview()
       clearChats()
       set('login')
     }

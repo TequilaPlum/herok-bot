@@ -1008,3 +1008,57 @@ test('17 · 三轮对话自动提炼，手机可查看并再次检查', async ({
   await expect(page.locator('.distill')).toContainText('无新增')
   expect(await page.locator('.distill').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 })
+
+test('19 · 多条置顶消息、工作区 Markdown 相对配图预览与超链接直跳', async ({ page, rig }) => {
+  const { mkdirSync, writeFileSync } = await import('node:fs')
+  const courseDir = join(rig, 'home/.hermes/workspace/course')
+  mkdirSync(join(courseDir, 'images'), { recursive: true })
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64'
+  )
+  writeFileSync(join(courseDir, 'images/fig1.png'), tinyPng)
+  const docPath = join(courseDir, 'lecture.md')
+  writeFileSync(
+    docPath,
+    '# 第一章 架构设计\n\n参考链接：https://example.com/herok-docs）\n\n## 第二节 示意图\n\n![结构图](images/fig1.png)\n',
+    'utf8'
+  )
+
+  await send(page, `帮我留存这份讲义 MEDIA:${docPath}`)
+  const userBubble = page.locator('.message.user').last()
+  await expect(userBubble).toContainText('lecture.md')
+  await userBubble.hover()
+  await userBubble.getByRole('button', { name: '置顶消息' }).click()
+  await expect(page.getByTestId('pinned-bar')).toContainText('置顶 1/5')
+  await page.getByRole('button', { name: '展开置顶消息' }).click()
+  await expect(page.getByTestId('pinned-drawer')).toContainText('lecture.md')
+
+  // Open Markdown file preview right from the chat file card
+  await userBubble.getByRole('button', { name: '预览' }).click()
+  const preview = page.getByTestId('file-preview')
+  await expect(preview).toBeVisible()
+  await expect(preview.getByTestId('preview-markdown')).toContainText('第一章 架构设计')
+  const link = preview.locator('a[href="https://example.com/herok-docs"]')
+  await expect(link).toHaveAttribute('target', '_blank')
+  const img = preview.locator('.doc-figure img')
+  await expect(img).toHaveJSProperty('naturalWidth', 2)
+  await preview.getByRole('button', { name: '文档目录' }).click()
+  await expect(preview.locator('.preview-toc')).toContainText('第二节 示意图')
+  await preview.getByRole('button', { name: '关闭文件预览' }).click()
+  await expect(preview).toHaveCount(0)
+
+  // Browse workspace files from Inspector -> Library and open preview
+  await tab(page, '资料库')
+  const ws = page.getByTestId('workspace-files')
+  await ws.getByRole('button', { name: /workspace/ }).click()
+  await ws.getByRole('button', { name: /course/ }).click()
+  await ws.getByRole('button', { name: /lecture\.md/ }).click()
+  await expect(page.getByTestId('file-preview')).toContainText('第一章 架构设计')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('file-preview')).toHaveCount(0)
+
+  // Unpin removes the pinned bar
+  await page.getByTestId('pinned-drawer').getByRole('button', { name: '取消置顶' }).click()
+  await expect(page.getByTestId('pinned-bar')).toHaveCount(0)
+})

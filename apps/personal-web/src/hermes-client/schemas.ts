@@ -242,6 +242,52 @@ export const chatHistory = z.object({
 export const chatBootstrap = z.object({
   bots: z.record(str, chatHistory)
 })
+export const pinItem = z.object({
+  id,
+  message_id: str,
+  author: z.enum(['user', 'assistant']),
+  excerpt: str,
+  content: str,
+  pinned_by: str,
+  pinned_at: str
+})
+export const pinsResponse = z.object({
+  items: pinItem.array(),
+  max_pins: id
+})
+export const removedPin = z.object({
+  removed: z.literal(true),
+  item: pinItem
+})
+export type PinItem = z.infer<typeof pinItem>
+export const fileEntry = z.object({
+  name: str,
+  path: str,
+  rel_path: str,
+  kind: z.enum(['dir', 'file']),
+  size: id.nonnegative(),
+  mtime: z.number(),
+  preview_kind: str
+})
+export const fileTree = z.object({
+  dir: str,
+  parent: str,
+  entries: fileEntry.array()
+})
+export const filePreview = z.object({
+  name: str,
+  path: str,
+  kind: z.enum(['markdown', 'html', 'pdf', 'image', 'audio', 'video', 'code', 'binary']),
+  language: str,
+  mime: str,
+  size: id.nonnegative(),
+  mtime: z.number(),
+  truncated: flag,
+  content: str,
+  toc: z.array(z.object({ depth: id, text: str, index: id }))
+})
+export type FileEntry = z.infer<typeof fileEntry>
+export type FilePreviewData = z.infer<typeof filePreview>
 export const approval = z.object({ prompt_id: str, execution_generation: id })
 export const session = z.object({
   session_id: str,

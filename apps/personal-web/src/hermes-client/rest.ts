@@ -61,6 +61,11 @@ export async function mediaUrl(profile: string, path: string, route: 'stream' | 
     (route === 'download' ? '/api/fs/download?' : '/api/files/stream?') + new URLSearchParams({ path, profile, ticket })
   )
 }
+export function fileRawUrl(profile: string, path: string, base?: string) {
+  const params = new URLSearchParams({ profile, path })
+  if (base) params.set('base', base)
+  return '/api/plugins/hermes-personal/files/raw?' + params
+}
 
 async function healProfilePlugin(profile: string) {
   let job = attaching.get(profile)
@@ -103,6 +108,12 @@ export function api(profile: string) {
   return {
     chatHistory: (limit = 80) => call('chat/history', s.chatHistory, 'GET', undefined, { limit: String(limit) }),
     chatBootstrap: (limit = 30) => call('chat/bootstrap', s.chatBootstrap, 'GET', undefined, { limit: String(limit) }),
+    pins: () => call('chat/pins', s.pinsResponse),
+    pin: (body: { content: string; message_id?: string; author?: 'user' | 'assistant' }) =>
+      call('chat/pins', s.pinItem, 'POST', body),
+    unpin: (key: string | number) => call(`chat/pins/${encodeURIComponent(String(key))}`, s.removedPin, 'DELETE'),
+    fileTree: (dir = '', q = '') => call('files/tree', s.fileTree, 'GET', undefined, { dir, q }),
+    filePreview: (path: string) => call('files/preview', s.filePreview, 'GET', undefined, { path }),
     health: () => call('health', s.health),
     bots: () => call('studio/bots', s.bot.array()),
     presets: () => call('studio/presets', s.presets),
