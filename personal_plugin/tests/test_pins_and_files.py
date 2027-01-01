@@ -65,9 +65,22 @@ def test_workspace_tree_preview_relative_assets_and_sandbox(tmp_path):
     resolved = resolve_readable_file(tmp_path, "images/fig.png", base=str(md))
     assert resolved == fig.resolve()
 
-    # Sandbox blocks secrets, databases, and traversal escapes
+    # Sandbox blocks secrets, databases, .ssh, sibling profiles, and traversal escapes
     for forbidden in (".env", "config.yaml", "state.db", "../../.env"):
         with pytest.raises(PermissionError):
             resolve_readable_file(tmp_path, forbidden, base=str(md))
+    ssh = tmp_path / ".ssh" / "id_rsa"
+    ssh.parent.mkdir()
+    ssh.write_text("private", encoding="utf-8")
+    with pytest.raises(PermissionError):
+        resolve_readable_file(tmp_path, str(ssh))
+    other = tmp_path / "profiles" / "sibling"
+    other.mkdir(parents=True)
+    secret_note = other / "note.md"
+    secret_note.write_text("sibling private", encoding="utf-8")
+    bot_a = tmp_path / "profiles" / "bot-a"
+    bot_a.mkdir(parents=True)
+    with pytest.raises(PermissionError):
+        resolve_readable_file(bot_a, str(secret_note))
     with pytest.raises(PermissionError):
         resolve_readable_file(tmp_path, "/etc/passwd")

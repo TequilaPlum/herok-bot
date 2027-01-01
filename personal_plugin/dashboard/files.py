@@ -11,6 +11,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
+from ..storage import profiles_root
+
 MAX_MARKDOWN_BYTES = 4 * 1024 * 1024
 MAX_CODE_BYTES = 2 * 1024 * 1024
 MAX_TREE_ENTRIES = 500
@@ -24,8 +26,16 @@ _DENY_NAMES = frozenset(
         "config.yaml.lock",
         "gateway.lock",
         "vapid.json",
+        ".netrc",
+        ".npmrc",
+        ".pypirc",
+        ".git-credentials",
+        ".bash_history",
+        ".zsh_history",
+        ".python_history",
     }
 )
+_DENY_HOME_DIRS = frozenset({".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config"})
 _DENY_ROOT_DIRS = frozenset(
     {
         "personal-data",
@@ -38,7 +48,19 @@ _DENY_ROOT_DIRS = frozenset(
         "plugin-update-checks",
     }
 )
-_DENY_SUFFIXES = (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm", ".key", ".pem")
+_DENY_SUFFIXES = (
+    ".db",
+    ".db-wal",
+    ".db-shm",
+    ".sqlite",
+    ".sqlite3",
+    ".sqlite3-wal",
+    ".sqlite3-shm",
+    ".key",
+    ".pem",
+    ".p12",
+    ".pfx",
+)
 _BROWSE_ROOTS = ("workspace", "memories", "plans", "skills")
 
 _CODE_LANGS = {
@@ -83,6 +105,11 @@ def _is_denied(path: Path, profile_home: Path) -> bool:
     name = path.name.lower()
     if name in _DENY_NAMES or name.startswith(".env.") or name.endswith(_DENY_SUFFIXES):
         return True
+    if any(part in _DENY_HOME_DIRS for part in path.parts):
+        return True
+    hermes_root = profiles_root(profile_home).resolve()
+    if path.is_relative_to(hermes_root) and not path.is_relative_to(profile_home):
+        return True
     try:
         rel = path.relative_to(profile_home)
     except ValueError:
@@ -112,6 +139,9 @@ def _preview_kind(path: Path) -> tuple[str, str]:
 def _allowed_roots(profile_home: Path) -> tuple[Path, ...]:
     tmp = Path(tempfile.gettempdir()).resolve()
     roots = [profile_home.resolve(), tmp]
+    user_home = Path.home().resolve()
+    if user_home != Path("/") and user_home not in roots:
+        roots.append(user_home)
     # On macOS /tmp symlinks to /private/tmp; keep resolved canonical root.
     if Path("/tmp").exists():
         p = Path("/tmp").resolve()
