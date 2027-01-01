@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Download, Eye, FileText, Image as ImageIcon, LoaderCircle } from 'lucide-react'
+import { Download, Eye, FileText, Image as ImageIcon, LoaderCircle, ZoomIn } from 'lucide-react'
 import { mediaUrl, previewImage } from '../../hermes-client/rest'
 import { report } from '../../components/common'
 import { Modal } from '../../components/controls'
@@ -13,13 +13,15 @@ const previewableDoc =
 interface ImageProps {
   name: string
   url: string
+  caption?: string
   lazy?: boolean
   download?: () => Promise<void>
   onError?: () => void
 }
 
-export function InlineImage({ name, url, lazy, download, onError }: ImageProps) {
+export function InlineImage({ name, url, caption, lazy, download, onError }: ImageProps) {
   const [open, show] = useState(false)
+  const label = caption || name
   const save = download ? (
     <button className="plain" onClick={() => void download().catch(report)}>
       <Download size={15} />
@@ -32,18 +34,28 @@ export function InlineImage({ name, url, lazy, download, onError }: ImageProps) 
     </a>
   )
   return (
-    <span className="inline-image">
-      <button className="image-open" aria-label={'放大 ' + name} onClick={() => show(true)}>
-        <img src={url} alt={name} loading={lazy ? 'lazy' : undefined} decoding={lazy ? 'async' : undefined} onError={onError} />
+    <span className={caption === undefined ? 'inline-image' : 'doc-figure'}>
+      <button className="image-open" aria-label={'放大 ' + label} onClick={() => show(true)}>
+        <img src={url} alt={label} loading={lazy ? 'lazy' : undefined} decoding={lazy ? 'async' : undefined} onError={onError} />
+        {caption !== undefined && <ZoomIn className="figure-zoom" size={18} />}
       </button>
-      <span className="image-caption">
-        <span title={name}>{name}</span>
-        {save}
-      </span>
+      {caption === undefined ? (
+        <span className="image-caption">
+          <span title={name}>{name}</span>
+          {save}
+        </span>
+      ) : (
+        <>
+          <a className="figure-download" href={url} download={name} aria-label={'下载 ' + label}>
+            <Download size={17} />
+          </a>
+          {caption && <span className="figure-caption">{caption}</span>}
+        </>
+      )}
       {open &&
         createPortal(
-          <Modal title={name} variant="lightbox" close={() => show(false)} extra={save}>
-            <img src={url} alt={name} />
+          <Modal title={label} variant="lightbox" close={() => show(false)} extra={save}>
+            <img src={url} alt={label} />
           </Modal>,
           document.body
         )}

@@ -166,7 +166,7 @@ fieldset,
 .inbox-body blockquote {
   margin: 0.5em 0;
   padding-left: 10px;
-  border-left: 2px solid var(--line-strong);
+  border-left: 2px solid var(--muted);
   color: var(--secondary);
 }
 .inbox-body a {

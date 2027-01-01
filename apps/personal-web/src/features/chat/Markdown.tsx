@@ -82,7 +82,6 @@ function files(text: string, profile: string, inLink?: boolean) {
 
 export interface RenderOptions {
   basePath?: string
-  headingCounter?: { value: number }
   inLink?: boolean
 }
 
@@ -108,12 +107,8 @@ export function renderTokens(tokens: Token[], profile: string, options?: RenderO
       case 'image': {
         if (options?.basePath && isSafeRelativeAsset(token.href)) {
           const src = fileRawUrl(profile, token.href, options.basePath)
-          const alt = token.text || token.href.split('/').pop() || '图片'
-          return (
-            <span className="doc-figure" key={key}>
-              <InlineImage url={src} name={alt} lazy />
-            </span>
-          )
+          const name = token.href.split('/').pop() || '图片'
+          return <InlineImage key={key} url={src} name={name} caption={token.text} lazy />
         }
         return token.text
       }
@@ -123,8 +118,7 @@ export function renderTokens(tokens: Token[], profile: string, options?: RenderO
       case 'paragraph':
         return <p key={key}>{children(token.tokens)}</p>
       case 'heading': {
-        const id =
-          options?.headingCounter && token.depth <= 4 ? `doc-heading-${options.headingCounter.value++}` : undefined
+        const id = 'headingIndex' in token ? `doc-heading-${token.headingIndex}` : undefined
         return createElement('h' + token.depth, { key, id }, children(token.tokens))
       }
       case 'strong':

@@ -1013,17 +1013,51 @@ test('19 · 多条置顶消息、工作区 Markdown 相对配图预览与超链�
   const { mkdirSync, writeFileSync } = await import('node:fs')
   const courseDir = join(rig, 'home/.hermes/workspace/course')
   mkdirSync(join(courseDir, 'images'), { recursive: true })
-  const tinyPng = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-    'base64'
-  )
-  writeFileSync(join(courseDir, 'images/fig1.png'), tinyPng)
+  const slide = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1440
+    canvas.height = 640
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#f1f5fb'
+    ctx.fillRect(0, 0, 1440, 640)
+    ctx.fillStyle = '#24569c'
+    ctx.font = 'bold 28px sans-serif'
+    ctx.fillText('CME 295     /     LECTURE 02', 80, 95)
+    ctx.fillStyle = '#142d50'
+    ctx.font = 'bold 56px sans-serif'
+    ctx.fillText('Transformer  的计算流程', 80, 195)
+    ctx.fillRect(100, 390, 1200, 4)
+    ctx.textAlign = 'center'
+    for (const [i, label] of ['输入嵌入', '自注意力', '前馈网络', '输出概率'].entries()) {
+      ctx.fillStyle = i === 1 ? '#24569c' : '#fff'
+      ctx.beginPath()
+      ctx.roundRect(80 + 330 * i, 300, 280, 184, 20)
+      ctx.fill()
+      ctx.fillStyle = i === 1 ? '#fff' : '#142d50'
+      ctx.font = 'bold 36px sans-serif'
+      ctx.fillText(label, 220 + 330 * i, 405)
+    }
+    return canvas.toDataURL().split(',')[1]
+  })
+  writeFileSync(join(courseDir, 'images/fig1.png'), Buffer.from(slide, 'base64'))
   const docPath = join(courseDir, 'lecture.md')
-  writeFileSync(
-    docPath,
-    '# 第一章 架构设计\n\n参考链接：https://example.com/herok-docs）\n\n## 第二节 示意图\n\n![结构图](images/fig1.png)\n',
-    'utf8'
-  )
+  const topics = ['词元与嵌入', '自注意力机制', '位置编码', '前馈网络', '残差连接', '归一化', '解码策略']
+  const slides = Array.from({ length: 116 }, (_, i) => [
+    `### 第 ${i + 2} 页 · ${topics[i % topics.length]}`,
+    '![模型结构](images/fig1.png)',
+    '给定一段输入序列，模型为每个词元生成一个向量。注意力层根据上下文更新这些向量，输出层再预测下一个词元的概率分布。'.repeat(3)
+  ].join('\n\n'))
+  writeFileSync(docPath, [
+    '# 第一章 架构设计',
+    '本节从 **Transformer** 的计算流程出发，了解语言模型如何处理一段文本。',
+    '参考链接（https://example.com/herok-docs）',
+    '第二节 *示意图*\n----------------',
+    '![结构图](images/fig1.png)',
+    '> 观察每一层的输入和输出，思考上下文如何影响词元的表示。',
+    '> #### [课堂讨论](https://example.com)',
+    '###### 深入理解 `Attention`',
+    ...slides
+  ].join('\n\n'))
 
   await send(page, `帮我留存这份讲义 MEDIA:${docPath}`)
   const userBubble = page.locator('.message.user').last()
@@ -1041,10 +1075,74 @@ test('19 · 多条置顶消息、工作区 Markdown 相对配图预览与超链�
   await expect(preview.getByTestId('preview-markdown')).toContainText('第一章 架构设计')
   const link = preview.locator('a[href="https://example.com/herok-docs"]')
   await expect(link).toHaveAttribute('target', '_blank')
-  const img = preview.locator('.doc-figure img')
-  await expect(img).toHaveJSProperty('naturalWidth', 2)
-  await preview.getByRole('button', { name: '文档目录' }).click()
-  await expect(preview.locator('.preview-toc')).toContainText('第二节 示意图')
+  const img = preview.locator('.doc-figure img').first()
+  await expect(img).toHaveJSProperty('naturalWidth', 1440)
+  const toggle = preview.getByRole('button', { name: '文档目录' })
+  const toc = preview.getByRole('navigation', { name: '文档目录' })
+  const body = preview.locator('.preview-body')
+  await expect(toc).toBeHidden()
+  await preview.getByRole('button', { name: '全屏预览' }).click()
+  await expect(page.locator('.file-preview.expanded')).toBeVisible()
+  await page.mouse.move(5, 5)
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((theme) => { document.documentElement.dataset.theme = theme }, theme)
+    await page.screenshot({ path: test.info().outputPath(`reader-${theme}.png`), animations: 'disabled' })
+    const alpha = await preview.evaluate((node) => {
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.fillStyle = getComputedStyle(node).backgroundColor
+      ctx.fillRect(0, 0, 1, 1)
+      return ctx.getImageData(0, 0, 1, 1).data[3] / 255
+    })
+    expect.soft(alpha).toBe(1)
+    const gap = await page.evaluate(() => document.querySelector('.pinned-bar')!.getBoundingClientRect().top -
+      document.querySelector('.bot-pill')!.getBoundingClientRect().bottom)
+    expect.soft(gap).toBeGreaterThanOrEqual(6)
+  }
+  await expect(toc).toBeVisible()
+  await expect(toc.locator('button')).toHaveCount(120)
+  await expect(toc.locator('button').nth(1)).toHaveText('第二节 示意图')
+  await expect(toc.locator('button').nth(2)).toHaveText('课堂讨论')
+  await expect(toc.locator('button').nth(3)).toHaveText('深入理解 Attention')
+  await expect(preview.locator('.doc-figure .image-caption')).toHaveCount(0)
+  await img.click()
+  const box = page.getByRole('dialog', { name: '结构图' })
+  const download = page.waitForEvent('download')
+  await box.getByRole('link', { name: '下载' }).click()
+  expect((await download).suggestedFilename()).toBe('fig1.png')
+  await page.keyboard.press('Escape')
+  await expect(box).toBeHidden()
+  await expect(preview).toBeVisible()
+  const lower = toc.getByRole('button', { name: /第 108 页/ })
+  await lower.click()
+  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
+  const offset = () => body.evaluate((node) => node.querySelector('#doc-heading-110')!.getBoundingClientRect().top -
+    node.getBoundingClientRect().top)
+  await expect(body).not.toHaveClass(/seeking/)
+  await expect.poll(async () => Math.abs((await offset()) - 24)).toBeLessThan(2)
+  await expect(lower).toHaveAttribute('aria-current', 'location')
+  await page.screenshot({ path: test.info().outputPath('reader-jump.png') })
+  await body.evaluate((node) => { node.scrollTop = 0 })
+  await expect(toc.locator('button').first()).toHaveAttribute('aria-current', 'location')
+  await toggle.click()
+  await expect(toc).toBeHidden()
+  await toggle.click()
+  await expect(toc).toBeVisible()
+  await preview.getByRole('button', { name: '恢复分屏' }).click()
+  await expect(toc).toBeHidden()
+  await toggle.click()
+  await expect(toc).toContainText('第二节 示意图')
+  await toc.getByRole('button', { name: /第 108 页/ }).click()
+  await expect(toc).toBeHidden()
+  await expect(body).not.toHaveClass(/seeking/)
+  await expect.poll(async () => Math.abs((await offset()) - 24)).toBeLessThan(2)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(toc).toBeHidden()
+  await toggle.click()
+  await page.screenshot({ path: test.info().outputPath('reader-mobile.png') })
+  await toc.getByRole('button', { name: '第一章 架构设计' }).click()
+  await expect(toc).toBeHidden()
+  await expect.poll(() => body.evaluate((node) => node.scrollTop)).toBeLessThan(60)
+  await page.setViewportSize({ width: 1280, height: 800 })
   await preview.getByRole('button', { name: '关闭文件预览' }).click()
   await expect(preview).toHaveCount(0)
 

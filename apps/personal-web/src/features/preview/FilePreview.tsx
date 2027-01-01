@@ -1,15 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Copy, Download, FileText, ListTree, LoaderCircle, Maximize2, Minimize2, X } from 'lucide-react'
 import { api, fileRawUrl, mediaUrl } from '../../hermes-client/rest'
 import type { FilePreviewData } from '../../hermes-client/schemas'
 import { report } from '../../components/common'
-import { closePreview, usePreview } from '../../state/preview'
+import { closePreview, usePreview, type PreviewTarget } from '../../state/preview'
 import { renderTokens } from '../chat/Markdown'
-import { lexToChunks, type ParsedChunk, type WorkerResponse } from './markdownWorker'
+import { lexToChunks, type ParsedDocument, type WorkerResponse } from './markdownWorker'
+import { useOutline } from './useOutline'
 
 let workerInstance: Worker | null | undefined
 let workerSeq = 0
-const pendingJobs = new Map<number, (chunks: ParsedChunk[]) => void>()
+const pendingJobs = new Map<number, (doc?: ParsedDocument) => void>()
 
 function getMarkdownWorker(): Worker | null {
   if (workerInstance !== undefined) return workerInstance
@@ -23,12 +24,12 @@ function getMarkdownWorker(): Worker | null {
       const resolve = pendingJobs.get(event.data.id)
       if (resolve) {
         pendingJobs.delete(event.data.id)
-        resolve(event.data.chunks)
+        resolve(event.data)
       }
     }
     w.onerror = () => {
       workerInstance = null
-      for (const resolve of pendingJobs.values()) resolve([])
+      for (const resolve of pendingJobs.values()) resolve()
       pendingJobs.clear()
     }
     workerInstance = w
@@ -38,12 +39,12 @@ function getMarkdownWorker(): Worker | null {
   return workerInstance
 }
 
-function parseMarkdownAsync(text: string): Promise<ParsedChunk[]> {
+function parseMarkdownAsync(text: string): Promise<ParsedDocument> {
   const worker = getMarkdownWorker()
   if (!worker) return Promise.resolve(lexToChunks(text))
   return new Promise((resolve) => {
     const id = ++workerSeq
-    pendingJobs.set(id, (chunks) => resolve(chunks.length || !text.trim() ? chunks : lexToChunks(text)))
+    pendingJobs.set(id, (doc) => resolve(doc ?? lexToChunks(text)))
     worker.postMessage({ id, text })
   })
 }
@@ -59,37 +60,45 @@ const MarkdownChunk = memo(function MarkdownChunk({
   profile,
   basePath
 }: {
-  chunk: ParsedChunk
+  chunk: ParsedDocument['chunks'][number]
   profile: string
   basePath: string
 }) {
-  const content = useMemo(
-    () => renderTokens(chunk.tokens, profile, { basePath, headingCounter: { value: chunk.headingStart } }),
-    [chunk, profile, basePath]
-  )
-  return <section className="doc-chunk">{content}</section>
+  return <section className="doc-chunk">{renderTokens(chunk, profile, { basePath })}</section>
 })
 
 export function FilePreview() {
   const target = usePreview()
+  return target && <PreviewPane key={JSON.stringify([target.profile, target.path])} target={target} />
+}
+
+function PreviewPane({ target }: { target: PreviewTarget }) {
   const [data, setData] = useState<FilePreviewData | null>(null)
-  const [chunks, setChunks] = useState<ParsedChunk[]>([])
-  const [loading, setLoading] = useState(false)
+  const [{ chunks, toc }, setDocument] = useState<ParsedDocument>({ chunks: [], toc: [] })
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [tocOpen, setTocOpen] = useState(false)
+  const [desktop, setDesktop] = useState(() => matchMedia('(width >= 960px)').matches)
+  const [sidebarHidden, setSidebarHidden] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [width, setWidth] = useState(560)
   const [copied, setCopied] = useState(false)
-  const bodyRef = useRef<HTMLDivElement>(null)
+  const sidebar = expanded && desktop
+  const tocOpen = sidebar ? !sidebarHidden : drawerOpen
+  const { active, tocRef, bodyRef, jump } = useOutline(toc, tocOpen)
 
   useEffect(() => {
-    if (!target) return
+    const query = matchMedia('(width >= 960px)')
+    const update = () => {
+      setDesktop(query.matches)
+      setDrawerOpen(false)
+    }
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError('')
-    setData(null)
-    setChunks([])
-    setTocOpen(false)
     api(target.profile)
       .filePreview(target.path)
       .then(async (payload) => {
@@ -97,7 +106,7 @@ export function FilePreview() {
         setData(payload)
         if (payload.kind === 'markdown') {
           const parsed = await parseMarkdownAsync(payload.content)
-          if (!cancelled) setChunks(parsed)
+          if (!cancelled) setDocument(parsed)
         }
         if (!cancelled) setLoading(false)
       })
@@ -113,15 +122,14 @@ export function FilePreview() {
   }, [target])
 
   useEffect(() => {
-    if (!target) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closePreview()
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return
+      if (drawerOpen) setDrawerOpen(false)
+      else closePreview()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [target])
-
-  if (!target) return null
+  }, [drawerOpen])
 
   const fileName = data?.name || target.path.split('/').pop() || '文件预览'
   const rawUrl = fileRawUrl(target.profile, data?.path || target.path)
@@ -144,7 +152,7 @@ export function FilePreview() {
 
   async function download() {
     const a = document.createElement('a')
-    a.href = await mediaUrl(target!.profile, data?.path || target!.path, 'download').catch(() => rawUrl)
+    a.href = await mediaUrl(target.profile, data?.path || target.path, 'download').catch(() => rawUrl)
     a.download = fileName
     a.click()
   }
@@ -157,14 +165,6 @@ export function FilePreview() {
       window.setTimeout(() => setCopied(false), 1600)
     } catch {
       report('复制失败，请手动选中复制')
-    }
-  }
-
-  function jumpHeading(index: number) {
-    const node = bodyRef.current?.querySelector(`#doc-heading-${index}`)
-    if (node instanceof HTMLElement) {
-      node.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      setTocOpen(false)
     }
   }
 
@@ -191,13 +191,13 @@ export function FilePreview() {
           </div>
         </div>
         <div className="preview-actions">
-          {data?.kind === 'markdown' && data.toc.length > 0 && (
+          {toc.length > 0 && (
             <button
               className="circle"
               aria-label="文档目录"
               aria-pressed={tocOpen}
               title="文档目录"
-              onClick={() => setTocOpen((v) => !v)}
+              onClick={() => sidebar ? setSidebarHidden(!sidebarHidden) : setDrawerOpen(!drawerOpen)}
             >
               <ListTree size={16} />
             </button>
@@ -211,7 +211,11 @@ export function FilePreview() {
             className="circle preview-expand"
             aria-label={expanded ? '恢复分屏' : '全屏预览'}
             title={expanded ? '恢复分屏' : '全屏预览'}
-            onClick={() => setExpanded((v) => !v)}
+            onClick={() => {
+              setDrawerOpen(false)
+              setSidebarHidden(false)
+              setExpanded(!expanded)
+            }}
           >
             {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
@@ -224,14 +228,20 @@ export function FilePreview() {
         </div>
       </header>
 
-      {tocOpen && data?.kind === 'markdown' && data.toc.length > 0 && (
-        <nav className="preview-toc" aria-label="文档目录">
-          {data.toc.map((item) => (
+      {tocOpen && toc.length > 0 && (
+        <nav ref={tocRef} className="preview-toc" aria-label="文档目录">
+          <strong>文档目录</strong>
+          {toc.map((item) => (
             <button
               key={item.index}
               className="toc-item"
-              style={{ paddingLeft: `${8 + (item.depth - 1) * 12}px` }}
-              onClick={() => jumpHeading(item.index)}
+              aria-current={active === item.index ? 'location' : undefined}
+              title={item.text}
+              style={{ paddingLeft: `${10 + (item.depth - 1) * 12}px` }}
+              onClick={() => {
+                setDrawerOpen(false)
+                jump(item.index)
+              }}
             >
               {item.text}
             </button>
