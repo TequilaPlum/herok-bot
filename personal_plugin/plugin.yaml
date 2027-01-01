@@ -9,6 +9,7 @@ provides_tools:
   - create_bot
   - dispatch_task
   - fetch_media
+  - pin_message
   - queue_todo
   - share_to_team
 provides_middleware:

@@ -154,6 +154,27 @@ def exercise_personal_api(client, home):
     assert boot["bots"]["default"]["preview"] == "是否需要介入：当前无异常告警"
     call("GET", "/chat/bootstrap?profile=coach", status=403)
 
+    # Pinned messages & file preview/tree/raw relative assets on live gateway
+    pin = call("POST", "/chat/pins", {"content": "核心讲义结论", "message_id": "row-99", "author": "assistant"})
+    assert call("GET", "/chat/pins")["items"][0]["id"] == pin["id"]
+    call("DELETE", f"/chat/pins/{pin['id']}")
+    assert call("GET", "/chat/pins")["items"] == []
+
+    notes = home / "workspace" / "course"
+    (notes / "img").mkdir(parents=True)
+    doc = notes / "lec.md"
+    doc.write_text("# Lecture 1\n\n![slide](img/s.png)\n", encoding="utf-8")
+    (notes / "img" / "s.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    tree = call("GET", "/files/tree?dir=workspace/course")
+    assert any(e["name"] == "lec.md" for e in tree["entries"])
+    prev_resp = client.get("/api/plugins/hermes-personal/files/preview", params={"path": str(doc)})
+    assert prev_resp.status_code == 200 and prev_resp.json()["toc"][0]["text"] == "Lecture 1"
+    etag = prev_resp.headers["etag"]
+    assert client.get("/api/plugins/hermes-personal/files/preview", params={"path": str(doc)}, headers={"If-None-Match": etag}).status_code == 304
+    raw_resp = client.get("/api/plugins/hermes-personal/files/raw", params={"path": "img/s.png", "base": str(doc)})
+    assert raw_resp.status_code == 200 and raw_resp.content.startswith(b"\x89PNG")
+    assert client.get("/api/plugins/hermes-personal/files/preview", params={"path": str(home / ".env")}).status_code == 403
+
     fact = call("POST", "/memory/shared-core/facts", {"category": "goal", "title": "math", "content": "exam"})
     event = call("POST", "/memory/shared-core/events", {"title": "final", "event_time": "2032-03-02T10:00:00Z"})
     assert call("GET", "/memory/shared-core") == {"facts": [fact], "events": [event]}

@@ -16,6 +16,7 @@ from .memory.context import build_context
 from .memory.distiller import distill_bot, record_turn
 from .memory.event_bus import EventBus
 from .memory.team import LIMIT, team_prompt
+from .pins import Pins
 from .proactive.router import evaluate_signal
 from .redact import redact_text
 from .storage import labels, profile_name, shared_root, stamp
@@ -114,6 +115,17 @@ def queue_todo(
 ) -> HandoffRecord:
     """Leave a task for a teammate's next conversation. Use newline-separated MEDIA: pointers."""
     return Handoffs(call.services.profile_home).create("queue_todo", target_bot, goal, known_facts, artifacts)
+
+
+@plugin.tool()
+def pin_message(call: ToolCall, content: str, message_id: str = "", author: str = "assistant") -> dict:
+    """Pin an important message or file card to the top of the current bot's chat (max 5 pins per bot)."""
+    return Pins(call.services.profile_home).pin(
+        content,
+        message_id=message_id,
+        author="user" if author == "user" else "assistant",
+        pinned_by="assistant",
+    )
 
 
 @plugin.tool()

@@ -12,7 +12,7 @@ from ..connectors.models import ConnectorError
 from ..handoff.store import Handoffs
 from ..studio.blueprints import PRESETS, BotBlueprint, generate_blueprint
 from ..studio.forge import clone_bot, ensure_plugin_enabled, forge_bot, list_bots
-from . import chat, connectors, memory, proactive
+from . import chat, connectors, files, memory, proactive
 
 
 class DomainRoute(APIRoute):
@@ -119,6 +119,7 @@ def mount(router, dashboard):
         return Handoffs(home).bring_back(id)
 
     chat.mount(api, dashboard)
+    files.mount(api, Home)
     connectors.mount(api, Home)
     memory.mount(api, Home, dashboard)
     proactive.mount(api, Home, dashboard)

@@ -9,8 +9,10 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Response
 from hermes_sdk.services import DashboardServices, SessionReader
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..bot_chat import clean_display_text, find_chat, messages_for_chat
+from ..pins import Pins
 from ..storage import private_root, profile_name
 from ..studio.forge import bot_home, list_bots, read_blueprint
 
@@ -236,6 +238,13 @@ def read_history(sessions: SessionReader, limit: int, *, home: Path | None = Non
     }
 
 
+class PinInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=12000)
+    message_id: str = ""
+    author: str = "assistant"
+
+
 def mount(api: APIRouter, dashboard: DashboardServices):
     @api.get("/chat/history")
     def history(response: Response, limit: int = 80):
@@ -249,3 +258,20 @@ def mount(api: APIRouter, dashboard: DashboardServices):
             return bootstrap_histories(dashboard.services.profile_home, limit)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
+
+    @api.get("/chat/pins")
+    def pins():
+        return Pins(dashboard.services.profile_home).list()
+
+    @api.post("/chat/pins")
+    def add_pin(body: PinInput):
+        return Pins(dashboard.services.profile_home).pin(
+            body.content,
+            message_id=body.message_id,
+            author="user" if body.author == "user" else "assistant",
+            pinned_by="user",
+        )
+
+    @api.delete("/chat/pins/{key}")
+    def remove_pin(key: str):
+        return Pins(dashboard.services.profile_home).unpin(key)
