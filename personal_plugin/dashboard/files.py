@@ -11,7 +11,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from ..storage import profiles_root
+from ..storage import profile_name, profiles_root
+from ..studio.forge import bot_home
 
 MAX_MARKDOWN_BYTES = 4 * 1024 * 1024
 MAX_CODE_BYTES = 2 * 1024 * 1024
@@ -376,18 +377,60 @@ def build_preview_payload(profile_home: Path, raw_path: str) -> tuple[dict[str, 
     return base, etag
 
 
+def _scoped_home(home: Path, owner: str = "") -> Path:
+    target = owner.strip()
+    if not target or target == profile_name(home):
+        return home
+    if profile_name(home) != "default":
+        raise PermissionError("Cross-profile file access is only permitted on the default profile")
+    return bot_home(home, target)
+
+
+def _webp_cache_file(target: Path, etag: str, max_width: int = 1440) -> Path | None:
+    if target.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        return None
+    try:
+        if target.stat().st_size < 36 * 1024:
+            return None
+        from PIL import Image
+    except (ImportError, OSError):
+        return None
+    cache_dir = Path(tempfile.gettempdir()) / "herok-img-cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(f"{target}:{etag}:{max_width}".encode()).hexdigest()[:24]
+    out = cache_dir / f"{digest}.webp"
+    if out.is_file():
+        return out
+    tmp = cache_dir / f"{digest}.{os.getpid()}.tmp.webp"
+    try:
+        with Image.open(target) as img:
+            if getattr(img, "is_animated", False):
+                return None
+            if img.width > max_width:
+                ratio = max_width / img.width
+                img = img.resize((max_width, max(1, int(img.height * ratio))), Image.Resampling.LANCZOS)
+            if img.mode not in ("RGB", "RGBA"):
+                img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+            img.save(tmp, format="WEBP", quality=84, method=4)
+        tmp.replace(out)
+        return out
+    except Exception:  # health: allow BLE001 -- image transcoding fallback must never break original file serving
+        tmp.unlink(missing_ok=True)
+        return None
+
+
 def mount(api: APIRouter, Home):
     @api.get("/files/tree")
-    def tree(home: Home, dir: str = "", q: str = ""):
+    def tree(home: Home, dir: str = "", q: str = "", owner: str = ""):
         try:
-            return list_workspace_tree(home, dir, q)
+            return list_workspace_tree(_scoped_home(home, owner), dir, q)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
 
     @api.get("/files/preview")
-    def preview(request: Request, response: Response, home: Home, path: str):
+    def preview(request: Request, response: Response, home: Home, path: str, owner: str = ""):
         try:
-            payload, etag = build_preview_payload(home, path)
+            payload, etag = build_preview_payload(_scoped_home(home, owner), path)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         if request.headers.get("if-none-match") == etag:
@@ -397,22 +440,32 @@ def mount(api: APIRouter, Home):
         return payload
 
     @api.get("/files/raw")
-    def raw(request: Request, home: Home, path: str, base: str = ""):
+    def raw(request: Request, home: Home, path: str, base: str = "", owner: str = "", opt: int = 0):
         try:
-            target = resolve_readable_file(home, path, base=base)
+            target = resolve_readable_file(_scoped_home(home, owner), path, base=base)
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         st = target.stat()
-        etag = _etag(st)
+        base_etag = _etag(st)
+        etag = f'"{base_etag.strip(chr(34))}-webp"' if opt else base_etag
+        cache_header = "private, max-age=86400"
         if request.headers.get("if-none-match") == etag:
-            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, max-age=300"})
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": cache_header})
+        served = target
         mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        # Prevent active HTML/SVG script execution if opened directly via raw URL.
-        if mime in ("text/html", "image/svg+xml"):
-            mime = "text/plain; charset=utf-8" if mime == "text/html" else "image/svg+xml"
+        if opt:
+            webp = _webp_cache_file(target, base_etag)
+            if webp is not None:
+                served = webp
+                mime = "image/webp"
+            else:
+                etag = base_etag
+        # Prevent active HTML script execution if opened directly via raw URL.
+        if mime == "text/html":
+            mime = "text/plain; charset=utf-8"
         headers = {
             "ETag": etag,
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": cache_header,
             "X-Content-Type-Options": "nosniff",
         }
-        return FileResponse(target, media_type=mime, headers=headers)
+        return FileResponse(served, media_type=mime, headers=headers)

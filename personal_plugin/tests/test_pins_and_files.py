@@ -84,3 +84,10 @@ def test_workspace_tree_preview_relative_assets_and_sandbox(tmp_path):
         resolve_readable_file(bot_a, str(secret_note))
     with pytest.raises(PermissionError):
         resolve_readable_file(tmp_path, "/etc/passwd")
+
+    # Cross-profile owner access allowed only from default, denied from secondary
+    from personal_plugin.dashboard.files import _scoped_home
+
+    assert _scoped_home(tmp_path, "bot-a") == bot_a
+    with pytest.raises(PermissionError):
+        _scoped_home(bot_a, "sibling")

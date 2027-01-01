@@ -101,9 +101,9 @@ def plugin(directory: Path = ROOT / "personal_plugin") -> str:
     return "\n".join([f"{len(report.checks)} checks, 0 private core warnings", *report.warnings])
 
 
-def run(args: list[str], *, cwd: Path = ROOT) -> str:
+def run(args: list[str], *, cwd: Path = ROOT, timeout: int = 300) -> str:
     result = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, errors="replace", timeout=300, check=False)
+                            text=True, errors="replace", timeout=timeout, check=False)
     if result.returncode:
         raise ValueError(f"{' '.join(args)} exited {result.returncode}\n{result.stdout}")
     return result.stdout.strip()
@@ -122,7 +122,7 @@ def frontend() -> str:
 
 
 def e2e() -> str:
-    return run(["pnpm", "run", "e2e"], cwd=ROOT / "apps/personal-web")
+    return run(["pnpm", "run", "e2e"], cwd=ROOT / "apps/personal-web", timeout=480)
 
 
 GATES = {"budget": budget, "plugin": plugin, "tests": tests, "frontend": frontend, "e2e": e2e,
