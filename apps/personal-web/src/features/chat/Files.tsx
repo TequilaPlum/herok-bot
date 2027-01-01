@@ -13,22 +13,24 @@ const previewableDoc =
 interface ImageProps {
   name: string
   url: string
+  fullUrl?: string
   caption?: string
   lazy?: boolean
   download?: () => Promise<void>
   onError?: () => void
 }
 
-export function InlineImage({ name, url, caption, lazy, download, onError }: ImageProps) {
+export function InlineImage({ name, url, fullUrl, caption, lazy, download, onError }: ImageProps) {
   const [open, show] = useState(false)
   const label = caption || name
+  const original = fullUrl || url
   const save = download ? (
     <button className="plain" onClick={() => void download().catch(report)}>
       <Download size={15} />
       下载
     </button>
   ) : (
-    <a href={url} download={name}>
+    <a href={original} download={name}>
       <Download size={15} />
       下载
     </a>
@@ -46,7 +48,7 @@ export function InlineImage({ name, url, caption, lazy, download, onError }: Ima
         </span>
       ) : (
         <>
-          <a className="figure-download" href={url} download={name} aria-label={'下载 ' + label}>
+          <a className="figure-download" href={original} download={name} aria-label={'下载 ' + label}>
             <Download size={17} />
           </a>
           {caption && <span className="figure-caption">{caption}</span>}
@@ -55,7 +57,7 @@ export function InlineImage({ name, url, caption, lazy, download, onError }: Ima
       {open &&
         createPortal(
           <Modal title={label} variant="lightbox" close={() => show(false)} extra={save}>
-            <img src={url} alt={label} />
+            <img src={original} alt={label} />
           </Modal>,
           document.body
         )}

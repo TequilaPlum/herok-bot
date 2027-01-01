@@ -1049,7 +1049,8 @@ test('19 · 多条置顶消息、工作区 Markdown 相对配图预览与超链�
   ].join('\n\n'))
   writeFileSync(docPath, [
     '# 第一章 架构设计',
-    '本节从 **Transformer** 的计算流程出发，了解语言模型如何处理一段文本。',
+    '本节从 **Transformer** 的计算流程出发，了解频率项 $\\omega_i$ 与相对位置点积 $\\cos(\\omega_i (m - n))$（预算 $5 到 $10 保持纯文本）。',
+    '$$\\text{Attention}(Q,K,V) = \\text{softmax}\\left(\\frac{QK^\\top}{\\sqrt{d_k}}\\right)V$$',
     '参考链接（https://example.com/herok-docs）',
     '第二节 *示意图*\n----------------',
     '![结构图](images/fig1.png)',
@@ -1073,6 +1074,9 @@ test('19 · 多条置顶消息、工作区 Markdown 相对配图预览与超链�
   const preview = page.getByTestId('file-preview')
   await expect(preview).toBeVisible()
   await expect(preview.getByTestId('preview-markdown')).toContainText('第一章 架构设计')
+  await expect(preview.locator('.math-inline .katex').first()).toBeVisible({ timeout: 10000 })
+  await expect(preview.locator('.math-block .katex-display')).toBeVisible({ timeout: 10000 })
+  await expect(preview.getByTestId('preview-markdown')).toContainText('预算 $5 到 $10 保持纯文本')
   const link = preview.locator('a[href="https://example.com/herok-docs"]')
   await expect(link).toHaveAttribute('target', '_blank')
   const img = preview.locator('.doc-figure img').first()

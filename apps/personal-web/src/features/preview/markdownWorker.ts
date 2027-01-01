@@ -1,4 +1,5 @@
-import { Lexer, walkTokens, type MarkedToken, type Token } from 'marked'
+import { walkTokens, type MarkedToken, type Token } from 'marked'
+import { lexMarkdown } from '../chat/lexMarkdown'
 
 export interface ParsedDocument {
   chunks: Token[][]
@@ -20,7 +21,7 @@ function headingText(tokens: Token[]): string {
 }
 
 export function lexToChunks(text: string): ParsedDocument {
-  const tokens = Lexer.lex(text, { gfm: true, breaks: true })
+  const tokens = lexMarkdown(text)
   const chunks: Token[][] = []
   const toc: ParsedDocument['toc'] = []
   for (const token of tokens) {

@@ -1,6 +1,8 @@
 import { createElement, Fragment, useState, type ReactNode } from 'react'
-import { Lexer, type MarkedToken, type Token, type Tokens } from 'marked'
+import { type MarkedToken, type Token, type Tokens } from 'marked'
 import { FileCard, InlineImage, media } from './Files'
+import { lexMarkdown } from './lexMarkdown'
+import { MathFormula } from './Math'
 import { fileRawUrl } from '../../hermes-client/rest'
 import { annotationHeading } from '../../state/composer'
 
@@ -94,8 +96,12 @@ function isSafeRelativeAsset(href: string) {
 export function renderTokens(tokens: Token[], profile: string, options?: RenderOptions): ReactNode {
   const children = (rows: Token[]) => renderTokens(rows, profile, options)
   return tokens.map((value, key) => {
-    const token = value as MarkedToken
+    const token = value as MarkedToken | { type: 'mathBlock' | 'mathInline'; text: string }
     switch (token.type) {
+      case 'mathBlock':
+        return <MathFormula key={key} expr={token.text} display />
+      case 'mathInline':
+        return <MathFormula key={key} expr={token.text} />
       case 'def':
       case 'space':
         return null
@@ -106,9 +112,10 @@ export function renderTokens(tokens: Token[], profile: string, options?: RenderO
         return token.text
       case 'image': {
         if (options?.basePath && isSafeRelativeAsset(token.href)) {
-          const src = fileRawUrl(profile, token.href, options.basePath)
+          const src = fileRawUrl(profile, token.href, options.basePath, true)
+          const full = fileRawUrl(profile, token.href, options.basePath, false)
           const name = token.href.split('/').pop() || '图片'
-          return <InlineImage key={key} url={src} name={name} caption={token.text} lazy />
+          return <InlineImage key={key} url={src} fullUrl={full} name={name} caption={token.text} lazy />
         }
         return token.text
       }
@@ -192,7 +199,7 @@ export function Markdown({ text, profile, basePath }: { text: string; profile: s
   // Keep the composer's numbered annotations verbatim so quoted passages retain their source formatting.
   if (text.startsWith(annotationHeading + '\n')) return <p>{files(text, profile)}</p>
   try {
-    const tokens = Lexer.lex(text, { gfm: true, breaks: true })
+    const tokens = lexMarkdown(text)
     if (
       !basePath &&
       tokens.length === 1 &&

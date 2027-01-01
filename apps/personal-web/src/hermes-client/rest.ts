@@ -61,9 +61,12 @@ export async function mediaUrl(profile: string, path: string, route: 'stream' | 
     (route === 'download' ? '/api/fs/download?' : '/api/files/stream?') + new URLSearchParams({ path, profile, ticket })
   )
 }
-export function fileRawUrl(profile: string, path: string, base?: string) {
-  const params = new URLSearchParams({ profile, path })
+export function fileRawUrl(profile: string, path: string, base?: string, opt = false) {
+  // Always serve via the in-process default gateway scope with explicit owner to avoid secondary plugin-host IPC serialization.
+  const params = new URLSearchParams({ profile: 'default', path })
+  if (profile && profile !== 'default') params.set('owner', profile)
   if (base) params.set('base', base)
+  if (opt) params.set('opt', '1')
   return '/api/plugins/hermes-personal/files/raw?' + params
 }
 
@@ -112,8 +115,18 @@ export function api(profile: string) {
     pin: (body: { content: string; message_id?: string; author?: 'user' | 'assistant' }) =>
       call('chat/pins', s.pinItem, 'POST', body),
     unpin: (key: string | number) => call(`chat/pins/${encodeURIComponent(String(key))}`, s.removedPin, 'DELETE'),
-    fileTree: (dir = '', q = '') => call('files/tree', s.fileTree, 'GET', undefined, { dir, q }),
-    filePreview: (path: string) => call('files/preview', s.filePreview, 'GET', undefined, { path }),
+    fileTree: (dir = '', q = '') =>
+      request(
+        '/api/plugins/hermes-personal/files/tree?' +
+          new URLSearchParams({ dir, q, profile: 'default', ...(profile !== 'default' ? { owner: profile } : {}) }),
+        s.fileTree
+      ),
+    filePreview: (path: string) =>
+      request(
+        '/api/plugins/hermes-personal/files/preview?' +
+          new URLSearchParams({ path, profile: 'default', ...(profile !== 'default' ? { owner: profile } : {}) }),
+        s.filePreview
+      ),
     health: () => call('health', s.health),
     bots: () => call('studio/bots', s.bot.array()),
     presets: () => call('studio/presets', s.presets),
